@@ -120,7 +120,7 @@ test("3. the connector's key is refused wherever something is given, sent, invit
   assert.equal((await request(bot, `invite/${token}`, {})).status, 400);
   assert.equal((await fetch(`${at}/k/${key}`, { redirect: 'manual' })).status, 404);
   const tools = (await rpc(people.ravi.mcp, 'tools/list')).body.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ['read_messages', 'open_chat', 'write_message']);
+  assert.deepEqual(tools, ['start_chat', 'read_messages', 'open_chat', 'write_message']);   // start_chat makes a new chat only: its own test is below
   for (const path of ['box-code', 'box-withdraw']) assert.equal((await request(bot, path, {})).status, 401);
   assert.equal((await boxed(key, 'state')).status, 401);
   assert.equal((await rpc(people.ravi.mcp, 'tools/call', { name: 'give', arguments: {} })).body.error.code, -32601);
@@ -447,11 +447,11 @@ test('20. no screen says Claude except where a person has picked a Claude app, a
     // The chooser names the apps; outside it nothing does, until an app is picked.
     const outside = () => tab.evaluate(() => { const copy = document.querySelector('#panel').cloneNode(true); copy.querySelectorAll('.choices').forEach((one) => one.remove()); return copy.textContent; });
     assert.doesNotMatch(await outside(), /Claude/);
-    await tab.getByText('Other ways, with more to set up').click();
-    for (const way of ['Any AI, by copy and paste', 'Another app that takes a connector address']) {
-      await press(way);
-      assert.doesNotMatch(await outside(), /Claude/, way);
-    }
+    await press('Any AI, by copy and paste');
+    assert.doesNotMatch(await outside(), /Claude/);
+    // By MCP, the apps are named only on the steps for each, which are closed until one is picked.
+    await press('By MCP, so that your AI can start a group chat');
+    assert.doesNotMatch(await tab.evaluate(() => { const copy = document.querySelector('#panel').cloneNode(true); copy.querySelectorAll('.choices, details').forEach((one) => one.remove()); return copy.textContent; }), /Claude/);
     await press('← Back to the chat');
     await press('Back to your chats');
     await look('list');
@@ -472,6 +472,23 @@ test('20. no screen says Claude except where a person has picked a Claude app, a
     await tab.getByRole('heading', { name: 'This link does not open a chat' }).waitFor();
     await look('bad link');
   } finally { await browser.close(); }
+});
+
+test('an AI can start a new chat and get its group link, and gets none for a chat that is there', async () => {
+  const owner = { key: (await accept((await groupLink(chat, 5)).body.path.slice(3), 'Meher')).key };
+  await connect(owner);
+  const out = await tool(owner, 'start_chat', { name: 'Reading group', people: 3, ask_for_prompts: true });
+  const link = /http:\/\/\S+\/i\/([\w-]+)/.exec(out.content[0].text)[1];
+  const made = (await stateOf(owner)).chats.find((c) => c.name === 'Reading group');
+  assert.deepEqual([made.owner, made.askPrompt, made.group.max], [true, true, 3]);
+  await accept(link, 'Noor');
+  assert.deepEqual((await stateOf(owner)).chats.find((c) => c.name === 'Reading group').members, ['Noor']);
+  assert.equal((await tool(owner, 'start_chat', { name: ' ' })).isError, true);
+  for (const people of [1, 101, 2.5, '5']) assert.equal((await tool(owner, 'start_chat', { name: 'x', people })).isError, true);
+  // The same name again makes another chat, and does not open the one that is there.
+  await tool(owner, 'start_chat', { name: 'Seed library' });
+  assert.equal((await stateOf(owner)).chats.filter((c) => c.name === 'Seed library').length, 2);
+  assert.equal((await stateOf(people.asha)).chats.length, (await stateOf(people.asha)).chats.filter((c) => c.name !== 'Reading group').length);
 });
 
 test('21. where a chat asks for the prompt, an AI answer goes only with it, and the person can see and set it', async () => {

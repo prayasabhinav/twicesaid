@@ -87,11 +87,39 @@ Starting a chat and copying an invitation to it are done in the same panel.
 
 The server's own address is a start page. It shows how a chat works with a made-up example, and the steps for joining or running one.
 
+The numbered steps, which the start page shows with a picture for each:
+
+1. Open the link you were sent, give your name, and press *Join*.
+2. For a chat of your own, press *New chat*, say what it is for, and press *Start the chat*.
+3. Choose *One person* or *A group*, copy the link, and send it. A group link lets in as many people as you say, for 7 days.
+4. When a message comes that you want help with, press *Copy for my AI*. Paste it into the AI you use, and ask in your own words.
+5. Press *Paste my AI's answer*. Put in what you asked and what it answered, then press *Make it a draft*.
+6. Read the draft, which only you can see. Press *Send*, and the others get the question and the answer together.
+
 The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. There is nothing for them to connect: they press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. Under *Use my AI* it also has the line for Claude Code, and steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
 
 <img src="images/question-and-answer.gif" width="390" alt="A question arrives, is copied for an AI, the answer is pasted back as a draft, and the other person receives it.">
 
 <img src="images/screen-desk.png" width="700" alt="The page on a computer: the list of chats, and a chat with an answer from an AI and a draft waiting.">
+
+## By MCP
+
+The server is also an MCP server. On the chat page, press *Use my AI*, then *By MCP*, and make your address. It is a secret, because it signs your AI in as you. In Claude Code, add it like this, with your own address at the end:
+
+```
+claude mcp add --transport http --scope user twicesaid https://your.server/mcp/your-key
+```
+
+Then say *Start a group chat on Twicesaid called "Seed library" and give me the link*, and send the link to the others.
+
+| Tool | What it does |
+|---|---|
+| `start_chat` | starts a new chat and gives you its group link. It cannot invite anybody to a chat that is already there, so a message cannot talk your AI into letting a stranger in |
+| `read_messages` | reads the messages you have given your AI, and no others |
+| `write_message` | leaves a draft, which goes nowhere until you press *Send* |
+| `open_chat` | shows your chat box inside Claude, where Claude can show it |
+
+People join in a browser, so that each of them agrees for themselves. I have tried it in Claude Code only.
 
 ## Run your own server
 

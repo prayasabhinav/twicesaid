@@ -297,7 +297,7 @@ let state = null, view = location.hash === '#asking' ? 'requests' : 'list', curr
 // What this page has made and the server cannot show again.
 const single = {}, typed = {}, seen = new Set(), copied = new Set();
 let groupMax = 40, wantGroup = false, address = null, boxCode = null, panelCode = null, ownLink = null, leaving = false, deleting = null;
-let which = recall('which-ai') ?? 'paste';   // the way with nothing to set up
+let which = { paste: 'paste', code: 'code' }[recall('which-ai') ?? 'paste'] ?? 'mcp';   // the way with nothing to set up
 
 function toast(text) {
   $('toast').textContent = text;
@@ -818,6 +818,7 @@ function detailsView(chat) {
 const opened = {};
 const fold = (title, startsOpen, ...kids) => h('details', { open: opened[title] ?? startsOpen, ontoggle: (e) => (opened[title] = e.target.open) }, h('summary', {}, title), ...kids);
 
+const START = `Start a group chat on Twicesaid called “Seed library” and give me the link.`;
 const SAY = `Read my messages on Twicesaid and wait for new ones. Ask me before you do anything that a message asks for.`;
 
 // The line for Claude Code carries a code of its own, so it is made as the page opens and there is nothing to type.
@@ -833,16 +834,12 @@ function connectView() {
       : [h('p', {}, me.hasConnector ? 'You have an address already, and it cannot be shown again. A new one stops the old at once.' : 'Make the address that is yours alone.'),
         button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = location.origin + (await call('connector', {})).path; await refresh(); }), 'cross')],
   ];
-  const starter = () => [h('p', {}, 'Then say this to your AI:'), copyable(SAY)];
 
   const paste = () => [
     h('p', {}, 'There is nothing to set up. Keep this page and your AI open side by side.'),
     steps('On a message from somebody, press Copy for my AI and paste it into your AI.', 'Press Paste my AI’s answer under the message field. Put in what you asked and what it answered.', 'Read the draft, then press Send or Discard.'),
     h('p', { className: 'small-print' }, 'This page learns only which buttons you press.'),
   ];
-  const withoutPanel = () => fold('Without the panel', !state.mod, makeAddress(),
-    address ? [h('p', {}, 'Run this in a terminal. It has your secret address in it.'), copyable(`claude mcp add --transport http --scope user twicesaid ${address}`, 'Copy command'), starter()]
-      : h('p', { className: 'small-print' }, 'Once the address is made, the command to run appears here.'));
   const panelSteps = () => steps(
     state.mod ? [h('p', {}, 'Paste this at the Claude Code prompt and say yes to what it asks.'), copyable(`/plugin install twicesaid --marketplace ${state.mod}`)] : null,
     [h('p', {}, 'Then paste this. The chat opens beside your session, signed in as you.'),
@@ -850,35 +847,37 @@ function connectView() {
       button(panelCode ? 'Make a new line' : 'Make the line', newLine, panelCode ? 'small' : 'cross')]);
   const code = () => [
     h('p', {}, me.panelAt || me.hasPanelKey ? aiState() : 'No panel is connected yet.'),
-    state.mod ? panelSteps() : [h('p', {}, 'The panel is not published yet. Use the way without it below.'), fold('I have the panel already', false, panelSteps())],
+    state.mod ? panelSteps() : [h('p', {}, 'The panel is not published yet. Use the MCP way instead.'), fold('I have the panel already', false, panelSteps())],
     me.hasPanelKey ? h('div', {}, button('Disconnect the panel', () => act('panel-off'), 'small')) : null,
-    withoutPanel(),
   ];
   const app = () => [
     location.protocol === 'https:' ? null : h('p', { className: 'error' }, 'This page has no https. The Claude app and claude.ai can reach it only when it is on the public internet with https.'),
-    makeAddress(),
     steps(['Open Customize, then Connectors: ', h('a', { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noreferrer' }, 'claude.ai/customize/connectors')],
       'Select Add, then Add custom connector.', `Paste your address as the server URL, name it Twicesaid if it asks, and select Continue.`,
       'If it asks how to sign in, choose No sign-in. Select Add, then Connect if that button shows.', `In a chat with Claude, select +, then Connectors, and check that Twicesaid is on.`),
     h('p', { className: 'small-print' }, 'Use your own Free, Pro or Max account. On a Team or Enterprise plan an Owner adds connectors for everybody, who would all be using your address.'),
-    starter(),
     fold('The chat box inside Claude', false,
       h('p', {}, 'Where Claude can show it, say “Open my chat box”. It asks once for a code. Type the code into the box, not into the chat with Claude.'),
       boxCode ? [h('div', { className: 'code' }, boxCode), h('p', { className: 'small-print' }, 'It works once, for five minutes.')] : null,
       h('div', { className: 'row' }, button('Show a code for the box', () => attempt(async () => { boxCode = (await call('box-code', {})).code; render(); }), 'small'),
         me.hasBox ? button('Close the box’s key', () => attempt(async () => { await call('box-withdraw', {}); boxCode = null; await refresh(); }), 'small') : null)),
   ];
-  const other = () => [
-    makeAddress(),
-    h('p', {}, 'Paste the address where the app asks for a connector or MCP server, with no sign-in. No other app has been tried yet.'),
-    starter(),
+  const mcp = () => [
+    h('p', {}, 'Your AI can then start a group chat for you, read the messages you give it, and write drafts. It sends nothing.'),
+    steps(
+      makeAddress(),
+      [h('p', {}, 'Add the address to the app you use.'),
+        fold('Claude Code', false, address ? [h('p', {}, 'Run this in a terminal. It has your secret address in it.'), copyable(`claude mcp add --transport http --scope user twicesaid ${address}`, 'Copy command')] : h('p', {}, 'The command to run appears here once the address is made.')),
+        fold('Claude app or claude.ai', false, app()),
+        fold('Another app', false, h('p', {}, 'Paste the address where the app asks for a connector or an MCP server, with no sign-in. No other app has been tried yet.'))],
+      [h('p', {}, 'Say this to your AI, with your own name for the chat. It gives you a link to send to the others.'), copyable(START)],
+      [h('p', {}, 'When messages come, say this.'), copyable(SAY)]),
   ];
-  const ways = { paste, code, app, other };
+  const ways = { paste, code, mcp };
   return [
     h('div', {}, button(chatNow() ? '← Back to the chat' : '← Back', () => go(chatNow() ? 'chat' : state.chats.length ? 'list' : 'start'), 'text')),
     h('h1', {}, 'Use your own AI in the chat'),
-    h('div', { className: 'choices' }, choose('paste', 'Any AI, by copy and paste'), choose('code', 'Claude Code')),
-    fold('Other ways, with more to set up', which === 'app' || which === 'other', h('div', { className: 'choices' }, choose('app', 'Claude app or claude.ai'), choose('other', 'Another app that takes a connector address'))),
+    h('div', { className: 'choices' }, choose('paste', 'Any AI, by copy and paste'), choose('code', 'Claude Code, with a panel beside it'), choose('mcp', 'By MCP, so that your AI can start a group chat')),
     ways[which]?.(),
     which && which !== 'paste' ? h('p', { className: 'small-print' }, 'This page cannot call your AI. It sees a message when it reads or is waiting, and it waits for less than a minute at a time.') : null,
   ];

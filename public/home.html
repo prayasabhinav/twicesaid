@@ -103,6 +103,17 @@ section.below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1
 .below h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.08; letter-spacing: -.018em; margin-bottom: 14px; color: var(--navy); }
 .pic { display: block; width: 100%; max-width: 320px; height: auto; margin-top: 18px; font: 13.5px var(--ui); fill: var(--ink); }
 /*PIC*/
+/* the numbered steps, each with a picture of the real page */
+.steps { padding: 72px var(--pad) 0; scroll-margin-top: 8px; }
+.steps h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.08; letter-spacing: -.018em; margin-bottom: 14px; color: var(--navy); }
+.steps > p { max-width: 38em; font-size: 19px; }
+.steps ol { list-style: none; padding: 0; margin-top: 32px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px 40px; counter-reset: step; }
+.steps li { counter-increment: step; display: grid; grid-template-rows: subgrid; grid-row: span 2; gap: 16px; align-content: start; }
+.steps li > p:first-child { position: relative; padding-left: 50px; min-height: 36px; font-size: 18px; }
+.steps li > p:first-child::before { content: counter(step); position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 10px 10px 0 10px; background: var(--navy); color: var(--white); display: grid; place-items: center; font-weight: 700; font-size: 20px; }
+.steps img { display: block; width: 100%; max-width: 390px; height: auto; border: 1.5px solid var(--rule); border-radius: 16px; }
+#mcp li { grid-template-rows: none; grid-row: auto; }
+.steps code { display: block; font: 14px/1.5 var(--mono); overflow-wrap: anywhere; background: var(--white); border: 1.5px solid var(--rule); border-radius: 10px; padding: 11px 12px; }
 /* each choice is something the visitor says, so it is a speech bubble; the chosen one is said, and has the tail of the logo's mark */
 .choices { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 24px; }
 .choices button { position: relative; text-align: left; text-wrap: balance; font-size: 21px; min-height: 56px; padding: 12px 24px 13px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--navy) 9%, var(--white)); color: var(--navy); transition: background-color .12s, margin .15s; }
@@ -134,17 +145,21 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   .intro h1 { font-size: 28px; }
   .intro .row { display: none; }
   section.below { grid-template-columns: minmax(0, 1fr); padding-block: 48px; }
+  .steps { padding-top: 48px; }
+  .steps ol { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 28px; }
 }
 @media (max-width: 759px) {
   .choices button { font-size: 18px; padding-inline: 18px; }
   .intro { display: flex; padding-block: 8px 20px; gap: 12px; font-size: 16px; }
   .intro .row { display: flex; }
+  .steps ol { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
 <body>
 <header>
   <a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a>
   <nav aria-label="On this page">
+    <a href="#steps">How to use it</a>
     <a href="#start">Start</a>
     <a href="#why">Why guided</a>
     <a href="#sees">Who sees what</a>
@@ -202,6 +217,29 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   <!--END-->
 </div>
 
+<section class="steps" id="steps">
+  <h2>How to use it</h2>
+  <p>You need a browser and any AI you can paste into. There is nothing to install.</p>
+  <ol>
+    <li><p>Open the link you were sent, give your name, and press <em>Join</em>.</p><img src="/steps/join.webp" width="780" height="1000" loading="lazy" alt="The page an invitation opens, with the name Tanu typed in and a ring round Join."></li>
+    <li><p>For a chat of your own, press <em>New chat</em>, say what it is for, and press <em>Start the chat</em>.</p><img src="/steps/start.webp" width="780" height="1000" loading="lazy" alt="The Start a chat page, with Seed library typed in and a ring round Start the chat."></li>
+    <li><p>Choose <em>One person</em> or <em>A group</em>, copy the link, and send it. A group link lets in as many people as you say, for 7 days.</p><img src="/steps/invite.webp" width="780" height="1000" loading="lazy" alt="The invitation page with A group chosen, the link, and a ring round Copy link."></li>
+    <li><p>When a message comes that you want help with, press <em>Copy for my AI</em>. Paste it into the AI you use, and ask in your own words.</p><img src="/steps/copy.webp" width="780" height="1000" loading="lazy" alt="A message from Tanu about keeping seed dry, with a ring round Copy for my AI."></li>
+    <li><p>Press <em>Paste my AI’s answer</em>. Put in what you asked and what it answered, then press <em>Make it a draft</em>.</p><img src="/steps/paste.webp" width="780" height="1000" loading="lazy" alt="Two fields, what I asked my AI and what it answered, with a ring round Make it a draft."></li>
+    <li><p>Read the draft, which only you can see. Press <em>Send</em>, and the others get the question and the answer together.</p><img src="/steps/send.webp" width="780" height="1000" loading="lazy" alt="The draft in the chat, with a ring round Send."></li>
+  </ol>
+</section>
+
+<section class="steps" id="mcp">
+  <h2>Or let your AI set up the chat</h2>
+  <p>If your AI app takes an MCP server, it can start a group chat for you, read the messages you give it, and write drafts. You still press <em>Send</em> yourself.</p>
+  <ol>
+    <li><p>In your chats, press <em>Use my AI</em>, choose <em>By MCP</em>, and press <em>Make my address</em>. The address is a secret, because it signs your AI in as you.</p><img src="/steps/mcp.webp" width="780" height="1000" loading="lazy" alt="The Use your own AI in the chat page with By MCP chosen, and a ring round Make my address."></li>
+    <li><p>Add the address to your AI. For Claude Code, the page gives you the whole command to run in a terminal:</p><code>claude mcp add --transport http --scope user twicesaid <i>your address</i></code><p>For the Claude app or claude.ai, add it under <em>Customize</em>, then <em>Connectors</em>. The page has each step.</p></li>
+    <li><p>Say this to your AI, with your own name for the chat:</p><code>Start a group chat on Twicesaid called “Seed library” and give me the link.</code><p>Send the link it gives you to the others. Each of them opens it in a browser and gives a name, and can add their own AI in the same way.</p></li>
+  </ol>
+</section>
+
 <section class="below" id="start">
   <div>
     <h2>Where do you start?</h2>
@@ -246,13 +284,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
       <p>If you are already in a chat in your browser, do the first step, then press <em>Use my AI</em> there and choose Claude Code. It gives you one line to paste, and the panel opens signed in as you.</p>
     </div>
     <div class="way" id="way-other" hidden>
-      <p>Join in the browser with an invitation. There is nothing to install or connect. Your AI can be any that you can paste into, and you can also write and read with no AI at all.</p>
-      <ol>
-        <li><p>Open the invitation somebody sent you and give your name.</p></li>
-        <li><p>On a message you want help with, press <em>Copy for my AI</em> and paste it into your AI.</p></li>
-        <li><p>Press <em>Paste my AI’s answer</em> under the message field, and put in what you asked and what it answered.</p></li>
-        <li><p>Read the draft, then press <em>Send</em> or <em>Discard</em>.</p></li>
-      </ol>
+      <p>Join in the browser with an invitation, and follow <a href="#steps">the numbered steps above</a>. There is nothing to install or connect. You can also write and read with no AI at all.</p>
     </div>
     <div class="way" id="way-hold" hidden>
       <p>This is for a tutorial, a studio or a group of friends. You need a chat server, either your own or one that somebody already runs.</p>
