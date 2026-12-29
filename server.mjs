@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 // 7000 leaves room for our own words round a message inside the 8000 that Claude's apps accept from the chat box.
 const MAX_TEXT = 7000, MAX_WAIT = 50, CODE_MINUTES = 5, BOX_URI = 'ui://twicesaid/box';
 const MAX_GROUP = 100, GROUP_DAYS = 7;
+// Asking for an invitation: how many may wait, for how long, and how many may arrive in a minute from everybody together.
+const MAX_REQUESTS = 50, REQUEST_DAYS = 30, LINK_DAYS = 7, REQUESTS_A_MINUTE = 10, MAX_CONTACT = 120, MAX_LINE = 300;
 // An AI's answer may carry the questions that got it: up to ten pairs, each part as long as a message, and this much in all.
 const MAX_TURNS = 10, MAX_WHOLE = 40000;
 const random = (bytes = 24) => randomBytes(bytes).toString('base64url');
@@ -89,6 +91,13 @@ function openDb(file) {
     PRAGMA user_version = 2;
     COMMIT;
   `);
+  // Somebody asking for an invitation. hash and expires are of the one-use link, once they have been let in.
+  if (db.prepare('PRAGMA user_version').get().user_version < 3) db.exec(`
+    BEGIN;
+    CREATE TABLE request (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, line TEXT NOT NULL, at INTEGER NOT NULL, hash TEXT, expires INTEGER);
+    PRAGMA user_version = 3;
+    COMMIT;
+  `);
   return { db, get: (sql, ...a) => q(sql).get(...a), all: (sql, ...a) => q(sql).all(...a), run: (sql, ...a) => q(sql).run(...a) };
 }
 
@@ -125,13 +134,23 @@ const TOOLS = [
   },
 ];
 
-// mod is where the Claude Code panel is installed from. Nothing is assumed: while it is not set, the page says the panel is not published.
-export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL }) {
-  mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : null;
+// mod is where the Claude Code panel is installed from: the public repository, unless a copy of it is kept elsewhere.
+const PANEL = 'prayasabhinav/twicesaid';
+
+export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL, requests = process.env.CHAT_REQUESTS === '1' }) {
+  mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : PANEL;
   const db = openDb(file);
   const qr = readFileSync(new URL('./vendor/qrcode-generator-2.0.4.js', import.meta.url), 'utf8');
   const page = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8').replace('/*QR*/', () => qr).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'));
-  const scriptHash = createHash('sha256').update(page.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64');
+  // The start page, for somebody who is not signed in. It draws the same scenes as the chats, taken from their page.
+  const drawing = /<template id="picture">[\s\S]*?<\/template>/.exec(page)[0];
+  const home = readFileSync(new URL('./public/home.html', import.meta.url), 'utf8').replace('<!--PICTURE-->', () => drawing)
+    .replace('/*PIC*/', () => page.split('\n').filter((line) => line.startsWith('.pic')).join('\n')).replaceAll('__PANEL__', () => mod);
+  const share = readFileSync(new URL('./images/share.png', import.meta.url));
+  const csp = (html) => `default-src 'none'; script-src 'sha256-${createHash('sha256').update(html.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64')}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`;
+  const pageCsp = csp(page), homeCsp = csp(home);   // the script is the same with the choice or without
+  const start = requests ? home : home.replace(/ *<!--ask-->[\s\S]*?<!--\/ask-->\n/g, '');
+  const html = (res, text, policy) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': policy }).end(text);
   const fonts = Object.fromEntries(['gabarito', 'redhatmono'].map((n) => [`/fonts/${n}.woff2`, readFileSync(new URL(`./public/fonts/${n}.woff2`, import.meta.url))]));
   // The box is one HTML file with the MCP Apps class written into it, since it may load no script from elsewhere.
   const sdk = readFileSync(new URL('./vendor/ext-apps-2.1.0-app.js', import.meta.url), 'utf8');
@@ -140,6 +159,12 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     .replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'))
     .replace('/*SDK*/', () => sdk.replace(/export\s*\{[^}]*\};?\s*$/, `globalThis.McpApp=${appClass};`).replaceAll('</script', '<\\/script'));
   const streams = new Map(), waiting = new Map();   // person id -> open event streams, held read_messages calls
+  const arrived = [];   // when the last requests came, for all visitors together: no visitor's address is kept
+  const firstId = () => db.get('SELECT id FROM person ORDER BY rowid LIMIT 1')?.id;
+  // Unanswered for too long, or let in and the link has run out: the request goes, and the contact with it.
+  const forget = () => db.run('DELETE FROM request WHERE (hash IS NULL AND at <= ?1) OR expires <= ?2', Date.now() - REQUEST_DAYS * 86400000, Date.now());
+  forget();
+  const forgetting = setInterval(forget, 3600000);
 
   const tell = (personId) => { for (const res of streams.get(personId) ?? []) res.write('data: changed\n\n'); };   // their pages only
   const changed = (personId) => {
@@ -156,7 +181,8 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
 
   // What one person's page shows: their own messages and drafts, and what was delivered to them. Nothing else.
   // `since` is what an earlier answer called rev. With it, only the messages that changed after that answer are sent.
-  function state(me, since) {
+  function state(me, since, seesRequests) {
+    if (seesRequests) forget();
     const { epoch, n } = db.get('SELECT * FROM seq');
     const [from, person, at] = String(since ?? '').split('.');
     const held = from === epoch && person === me.id && Number(at) <= n ? Number(at) : -1;   // -1: believe nothing, send all
@@ -164,6 +190,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       rev: `${epoch}.${me.id}.${n}`, full: held < 0,
       gone: held < 0 ? [] : db.all('SELECT id FROM gone WHERE person_id = ? AND rev > ?', me.id, held).map((g) => g.id),
       mod,
+      ...(seesRequests && { requests: db.all('SELECT id, name, contact, line, hash IS NOT NULL AS answered, expires FROM request ORDER BY at, rowid') }),
       me: { name: me.name, hasConnector: !!me.connector_hash, askedAt: me.asked_at, waiting: !!waiting.get(me.id)?.size, hasBox: !!me.box_hash,
         panelAt: me.panel_at, hasPanelKey: !!db.get("SELECT 1 AS yes FROM also_key WHERE person_id = ? AND kind = 'panel'", me.id) },
       chats: chatsOf(me.id).map((chat) => ({
@@ -332,6 +359,38 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: 'JSON only.' });
     const input = req.method === 'POST' ? await body(req) : {};
 
+    // Asking for an invitation, from somebody who has no key at all.
+    if (what === 'request' && !id && req.method === 'POST') {
+      if (!requests) return send(res, 404, { error: 'Not found.' });
+      forget();
+      const plain = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').replace(/\s+/g, ' ').trim();
+      const name = oneLine(input.name), contact = plain(input.contact), line = plain(input.line);
+      if (!name || !contact || !line) return send(res, 400, { error: 'All three are needed: your name, where you can be reached, and a line about you.' });
+      if (contact.length > MAX_CONTACT || line.length > MAX_LINE) return send(res, 400, { error: `The address or number holds at most ${MAX_CONTACT} characters, and the line ${MAX_LINE}.` });
+      while (arrived[0] <= Date.now() - 60000) arrived.shift();
+      if (arrived.length >= REQUESTS_A_MINUTE) return send(res, 429, { error: 'Many people are asking at once. Try again in a minute.' });
+      if (db.get('SELECT count(*) AS n FROM request WHERE hash IS NULL').n >= MAX_REQUESTS) return send(res, 429, { error: 'No more requests can be taken just now. Try another day.' });
+      arrived.push(Date.now());
+      db.run('INSERT INTO request (id, name, contact, line, at) VALUES (?, ?, ?, ?, ?)', random(9), name, contact, line, Date.now());
+      tell(firstId());
+      return send(res, 200, { contact });
+    }
+
+    // The one-use link. Looking at it spends nothing, so a mail program's preview cannot use it up.
+    if (what === 'join') {
+      if (!requests) return send(res, 404, { error: 'Not found.' });
+      forget();
+      const asked = db.get('SELECT * FROM request WHERE hash = ?', hash(id ?? ''));
+      if (!asked) return send(res, 404, { error: 'This link has been used, has run out, or is not whole. Ask for a new one.' });
+      if (req.method === 'GET') return send(res, 200, { name: asked.name, signedIn: me?.name ?? null });
+      if (me) return send(res, 400, { error: 'This browser is signed in already. The link is for the person who asked.' });
+      db.run('DELETE FROM request WHERE id = ?', asked.id);
+      const person = newPerson(db, asked.name);
+      signIn(req, res, person.key);
+      tell(firstId());
+      return send(res, 200, { ownLink: `/k/${person.key}` });
+    }
+
     if (what === 'invite') {
       const invite = db.get('SELECT invite.*, chat.name AS chat, person.name AS from_name FROM invite JOIN chat ON chat.id = chat_id JOIN person ON person.id = from_id WHERE hash = ?', hash(id ?? ''));
       if (!invite) return send(res, 404, { error: 'This invitation has been used or turned off, or the link is not whole. Ask for a new one.' });
@@ -371,6 +430,10 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     }
 
     if (!me) return send(res, 401, { error: 'This browser is not signed in. Open your own link, or an invitation.' });
+    // Requests are for the first person, at their own page: not for the panel or the box, which an AI is beside.
+    const key = /(?:^|;\s*)key=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const seesRequests = requests && !inBox && !req.headers['x-panel'] && me.id === firstId()
+      && !db.get("SELECT 1 AS yes FROM also_key WHERE hash = ? AND kind = 'panel'", hash(key ?? ''));
     if (req.method === 'GET') {
       if (what === 'state') {
         // The panel says that it is the panel, so that the page can say truly whether one is connected.
@@ -379,7 +442,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
           db.run('UPDATE person SET panel_at = ? WHERE id = ?', me.panel_at, me.id);
           tell(me.id);
         }
-        return send(res, 200, state(me, new URL(req.url, 'http://x').searchParams.get('since')));
+        return send(res, 200, state(me, new URL(req.url, 'http://x').searchParams.get('since'), seesRequests));
       }
       if (what === 'events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
@@ -399,6 +462,17 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       return send(res, 200, {});
     }
     if (!me.name) return send(res, 400, { error: 'Type your name first.' });
+    if (what === 'requests') {
+      if (!seesRequests || (verb !== 'let-in' && verb !== 'no')) return send(res, 404, { error: 'Not found.' });
+      forget();
+      if (!db.get('SELECT 1 AS yes FROM request WHERE id = ?', id)) return send(res, 404, { error: 'That request is no longer there.' });
+      if (verb === 'no') { db.run('DELETE FROM request WHERE id = ?', id); tell(me.id); return send(res, 200, {}); }
+      // A new link ends the earlier one. The person is made when it is used.
+      const key = random();
+      db.run('UPDATE request SET hash = ?, expires = ? WHERE id = ?', hash(key), Date.now() + LINK_DAYS * 86400000, id);
+      tell(me.id);
+      return send(res, 200, { path: `/in/${key}` });
+    }
     if (what === 'connector') {
       const key = random();
       db.run('UPDATE person SET connector_hash = ?, asked_at = NULL WHERE id = ?', hash(key), me.id);
@@ -576,10 +650,13 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
         signIn(req, res, path.slice(3));
         return res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }).end();
       }
-      if (req.method === 'GET' && (path === '/' || path.startsWith('/i/'))) {
-        return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-          'Content-Security-Policy': `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'` }).end(page);
+      if (req.method === 'GET' && (path === '/about' || (path === '/' && !whoIs(req)))) {
+        // A preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
+        const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
+        return html(res, start.replaceAll('__ORIGIN__', `${secure(req) ? 'https' : 'http'}://${host}`), homeCsp);
       }
+      if (req.method === 'GET' && (path === '/' || path.startsWith('/i/') || (requests && path.startsWith('/in/')))) return html(res, page, pageCsp);
+      if (req.method === 'GET' && path === '/images/share.png') return res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' }).end(share);
       if (req.method === 'GET' && fonts[path]) return res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'max-age=31536000', 'Access-Control-Allow-Origin': '*' }).end(fonts[path]);
       send(res, 404, { error: 'Not found.' });
     } catch (error) {
@@ -587,6 +664,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       if (!res.headersSent) send(res, error.status ?? 500, { error: error.status ? error.message : 'Something went wrong on the server.' });
     }
   });
+  server.on('close', () => clearInterval(forgetting));
   server.listen(port, host);
   return server;
 }

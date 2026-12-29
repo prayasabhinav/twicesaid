@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
 import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -463,10 +464,8 @@ test('20. no screen says Claude except where a person has picked a Claude app, a
     await press('Make the group link');
     await tab.getByText('have joined').waitFor();
     await look('share, group made');
+    // Signed out, `/` is now the start page, which offers Claude Code by name: test 25 looks at it.
     await tab.context().clearCookies();
-    await tab.goto(at);
-    await tab.getByRole('heading', { name: 'Open your link' }).waitFor();
-    await look('signed out');
     await tab.goto(`${at}/i/nothing`);
     await tab.getByRole('heading', { name: 'This link does not open a chat' }).waitFor();
     await look('bad link');
@@ -589,4 +588,231 @@ test('23. whoever started a chat can delete it for everybody, and nobody else ca
     assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${where} = ?`).get(room).n, 0, table);
   assert.equal(db.prepare('SELECT count(*) AS n FROM delivery WHERE message_id NOT IN (SELECT id FROM message)').get().n, 0);
   db.close();
+});
+
+test('24. a stranger gets the start page, somebody signed in gets the chats, and a preview gives away nothing', async () => {
+  const get = async (path, cookie, headers = {}) => {
+    const res = await fetch(at + path, { redirect: 'manual', headers: { ...headers, ...(cookie && { Cookie: `key=${cookie}` }) } });
+    return { status: res.status, type: res.headers.get('content-type'), csp: res.headers.get('content-security-policy'), text: await res.text() };
+  };
+  const stranger = await get('/');
+  assert.match(stranger.text, /Where do you start\?/);
+  assert.doesNotMatch(stranger.text, /id="app"|__[A-Z]+__|<!--PICTURE|\/\*PIC/);
+  assert.match(stranger.csp, /default-src 'none'; script-src 'sha256-/);
+  assert.match((await get('/', people.asha.key)).text, /id="app"/);
+  assert.match((await get('/', 'not-a-key')).text, /Where do you start\?/);
+  assert.match((await get('/about', people.asha.key)).text, /Where do you start\?/);
+  assert.match(stranger.text, new RegExp(`og:image" content="${at}/images/share\\.png"`));
+  assert.match((await get('/', null, { 'x-forwarded-proto': 'https' })).text, /og:url" content="https:/);
+  assert.equal((await get('/images/share.png')).type, 'image/png');
+  const secret = await newChat('Surprise party for Meera');
+  const token = (await request(people.asha, `chats/${secret}/invite`, {})).body.path.slice(3);
+  const own = (await request(people.asha, 'link', {})).body.path;
+  for (const path of [`/i/${token}`, own, '/', '/about']) {
+    const seen = await get(path);
+    assert.doesNotMatch(seen.text, /Surprise|Meera/, path);
+  }
+});
+
+test('25. the start page: the example changes the other screen only on Send, and only this server\'s invitations open', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  // Another site, to arrive from: a browser keeps the key back on such a visit.
+  const elsewhere = createServer((req, res) => res.end(`<a href="${at}/">go</a>`)).listen(0, 'localhost');
+  await new Promise((r) => elsewhere.once('listening', r));
+  try {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    const faults = [], away = [];
+    tab.on('pageerror', (e) => faults.push(e.message));
+    tab.on('console', (m) => m.type() === 'error' && !/401/.test(m.text()) && faults.push(m.text()));
+    tab.on('request', (r) => !r.url().startsWith(at) && !r.url().startsWith('data:') && away.push(r.url()));
+    await tab.goto(at);
+    const tanu = () => tab.locator('#theirs').evaluate((el) => el.innerHTML + el.innerText);
+    const before = await tanu();
+    // By keyboard alone.
+    await tab.locator('#give').focus();
+    await tab.keyboard.press('Enter');
+    await tab.getByText('a draft only you can see').waitFor();
+    assert.equal(await tanu(), before);
+    assert.equal(await tab.evaluate(() => document.activeElement.id), 'send');
+    await tab.keyboard.press('Enter');
+    await tab.locator('#arrived').waitFor();
+    assert.match(await tab.locator('#theirs').innerText(), /Asha’s AI[\s\S]*wood ash/);
+    await tab.getByRole('button', { name: 'Start again' }).click();
+    assert.equal(await tanu(), before);
+    assert.ok(await tab.locator('#draft').isHidden());
+
+    await tab.getByRole('button', { name: 'I have an invitation' }).click();
+    assert.ok(await tab.locator('#way-code').isHidden());
+    for (const wrong of ['hello', `${at}/k/abc`, 'https://elsewhere.example/i/abc', `${at}/i/abc/more`]) {
+      await tab.getByLabel('Your invitation link').fill(wrong);
+      await tab.getByRole('button', { name: 'Open it' }).click();
+      assert.match(await tab.locator('#wrong').innerText(), /not an invitation link from this server/, wrong);
+      assert.equal(new URL(tab.url()).pathname, '/', wrong);
+    }
+    const token = (await groupLink(await newChat('Studio'), 5)).body.path;
+    await tab.getByLabel('Your invitation link').fill(`Join my chat, so we can work together. ${at}${token}`);
+    await tab.getByRole('button', { name: 'Open it' }).click();
+    await tab.getByRole('button', { name: 'Join' }).waitFor();
+    assert.deepEqual([faults, away], [[], []]);
+
+    await context.addCookies([{ name: 'key', value: people.asha.key, url: at, sameSite: 'Strict' }]);
+    await tab.goto(`${at}/about`);
+    await tab.getByRole('link', { name: 'Open my chats' }).click();
+    await tab.locator('#list').waitFor({ state: 'attached' });
+    await tab.goto(`http://localhost:${elsewhere.address().port}/`);
+    await tab.getByRole('link', { name: 'go' }).click();
+    await tab.locator('#list').waitFor({ state: 'attached' });
+  } finally { elsewhere.closeAllConnections(); elsewhere.close(); await browser.close(); }
+});
+
+// ---------- asking for an invitation ----------
+
+// A server that takes requests, with its first person named.
+async function open_(t, requests = true) {
+  const file = join(mkdtempSync(join(tmpdir(), 'twicesaid-ask-')), 'a.db');
+  const run = serve({ file, port: 0, requests });
+  await new Promise((r) => run.once('listening', r));
+  t.after(() => { run.closeAllConnections(); run.close(); });
+  const base = `http://127.0.0.1:${run.address().port}`;
+  const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text).all(...a); } finally { db.close(); } };
+  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'first', 'Asha', createHash('sha256').update('firstkey').digest('hex'));
+  const call = async (path, data, key, headers = {}) => {
+    const res = await fetch(`${base}/${path}`, { method: data ? 'POST' : 'GET', headers: { ...(data && { 'Content-Type': 'application/json' }), ...(key && { Cookie: `key=${key}` }), ...headers }, body: data && JSON.stringify(data) });
+    const text = await res.text();
+    return { status: res.status, body: text.startsWith('{') ? JSON.parse(text) : text, cookie: /key=([\w-]+)/.exec(res.headers.get('set-cookie'))?.[1] };
+  };
+  const ask = (name, contact = `${name}@example.org`, line = 'I would like to see it.') => call('api/request', { name, contact, line });
+  const waiting = async (key = 'firstkey', headers) => (await call('api/state', null, key, headers)).body.requests;
+  return { base, file, sql, call, ask, waiting };
+}
+
+test('26. asked, let in, and in: a preview spends nothing, the link works once, and the contact is then gone', async (t) => {
+  const { call, ask, waiting, sql } = await open_(t);
+  assert.equal((await ask('Noor')).status, 200);
+  const [one] = await waiting();
+  assert.deepEqual([one.name, one.contact, one.answered], ['Noor', 'Noor@example.org', 0]);
+  const path = (await call(`api/requests/${one.id}/let-in`, {}, 'firstkey')).body.path;
+  const key = path.slice(4);
+  assert.equal(sql('SELECT count(*) AS n FROM person')[0].n, 1, 'nobody is made before the link is used');
+  assert.ok(!JSON.stringify(sql('SELECT * FROM request')).includes(key), 'the key is stored only as a hash');
+  assert.equal((await call(`in/${key}`)).status, 200);
+  assert.equal((await call(`api/join/${key}`)).body.name, 'Noor');
+  assert.equal((await call(`api/join/${key}`)).body.name, 'Noor');
+  assert.equal((await call(`api/join/${key}`, {}, 'firstkey')).status, 400, 'a browser that is signed in does not spend it');
+  const joined = await call(`api/join/${key}`, {});
+  assert.equal(joined.status, 200);
+  const state = (await call('api/state', null, joined.cookie)).body;
+  assert.deepEqual([state.me.name, state.chats.length, 'requests' in state], ['Noor', 0, false]);
+  assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
+  assert.equal(sql('SELECT count(*) AS n FROM member')[0].n, 0);
+  assert.equal((await call(`api/join/${key}`, {})).status, 404);
+});
+
+test('27. refused, replaced, run out, forgotten, full, and too fast', async (t) => {
+  const { call, ask, waiting, sql } = await open_(t);
+  const letIn = async (id) => (await call(`api/requests/${id}/let-in`, {}, 'firstkey')).body.path.slice(4);
+  await ask('No');
+  assert.equal((await call(`api/requests/${(await waiting())[0].id}/no`, {}, 'firstkey')).status, 200);
+  assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
+  await ask('Twice');
+  const { id } = (await waiting())[0];
+  const first = await letIn(id), second = await letIn(id);
+  assert.equal((await call(`api/join/${first}`)).status, 404);
+  assert.equal((await call(`api/join/${second}`)).status, 200);
+  sql('UPDATE request SET expires = ?', Date.now() - 1);
+  assert.equal((await call(`api/join/${second}`, {})).status, 404);
+  assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
+  await ask('Old');
+  sql('UPDATE request SET at = ?', Date.now() - 31 * 86400000);
+  assert.deepEqual(await waiting(), []);
+  assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
+  for (let i = 0; i < 50; i++) sql('INSERT INTO request (id, name, contact, line, at) VALUES (?, ?, ?, ?, ?)', `r${i}`, 'a', 'b', 'c', Date.now());
+  const full = await ask('Late');
+  assert.equal(full.status, 429);
+  assert.match(full.body.error, /another day/);
+  sql('DELETE FROM request');
+  const answers = [];
+  for (let i = 0; i < 12; i++) answers.push((await ask(`n${i}`)).status);
+  assert.ok(answers.includes(429) && answers.filter((s) => s === 200).length <= 10);
+});
+
+test('28. only the first person, at their own page, sees or answers a request; off unless it is turned on', async (t) => {
+  const { call, ask, waiting, sql } = await open_(t);
+  for (const [name, contact, line] of [['', 'a@b.org', 'x'], ['a', '', 'x'], ['a', 'a@b.org', ''], ['a', 'x'.repeat(121), 'x'], ['a', 'a@b.org', 'x'.repeat(301)]])
+    assert.equal((await call('api/request', { name, contact, line })).status, 400);
+  await ask('<b>Mal</b>', 'mal@example.org\r\nBcc: other@example.org', '<img src=x onerror=alert(1)>');
+  const [one] = await waiting();
+  assert.equal(one.contact, 'mal@example.org Bcc: other@example.org');
+  assert.equal(one.line, '<img src=x onerror=alert(1)>');
+  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'second', 'Ravi', createHash('sha256').update('secondkey').digest('hex'));
+  sql("INSERT INTO also_key (hash, person_id, kind) VALUES (?, 'first', 'panel')", createHash('sha256').update('panelkey').digest('hex'));
+  for (const [key, headers] of [['secondkey', {}], ['panelkey', {}], ['firstkey', { 'X-Panel': '1' }]]) {
+    assert.equal(await waiting(key, headers), undefined, key);
+    for (const verb of ['let-in', 'no']) assert.equal((await call(`api/requests/${one.id}/${verb}`, {}, key, headers)).status, 404, key);
+  }
+  assert.equal((await call(`box/requests/${one.id}/let-in`, {})).status, 401);
+  assert.equal((await waiting()).length, 1);
+
+  const off = await open_(t, false);
+  assert.equal((await off.ask('Noor')).status, 404);
+  assert.equal((await off.call('api/join/anything')).status, 404);
+  assert.equal((await off.call('in/anything')).status, 404);
+  assert.doesNotMatch((await off.call('about')).body, /I need an invitation|id="ask"/);
+  assert.match((await call('about')).body, /I need an invitation/);
+  assert.equal(await off.waiting(), undefined);
+});
+
+test('29. asking in the browser, from the request to the chats, at both widths', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  for (const width of [1280, 390]) {
+    const { base, call } = await open_(t);
+    const window_ = async () => {
+      const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 700 } });
+      const tab = await context.newPage();
+      tab.on('pageerror', (e) => assert.fail(e.message));
+      return { context, tab };
+    };
+    const shot = (tab, name) => process.env.SHOTS && tab.screenshot({ path: join(process.env.SHOTS, `${width}-ask-${name}.png`) });
+    const host = await window_(), guest = await window_();
+    await host.context.addCookies([{ name: 'key', value: 'firstkey', url: base }]);
+    await host.tab.goto(base);
+    await host.tab.locator('#app').waitFor();
+    await guest.tab.goto(base);
+    await guest.tab.getByRole('button', { name: 'I need an invitation' }).click();
+    await guest.tab.getByLabel('Your name').fill('Noor');
+    await guest.tab.getByLabel('Where can you be reached?').fill('noor@example.org');
+    await guest.tab.getByLabel('A line about who you are').fill('I teach a studio class. <b>hello</b>');
+    await guest.tab.getByRole('button', { name: 'Ask', exact: true }).click();
+    await guest.tab.getByText('The answer will come to noor@example.org').waitFor();
+    await shot(guest.tab, '1-asked');
+    await host.tab.getByRole('button', { name: '1 person is asking to join' }).filter({ visible: true }).first().click();
+    await host.tab.getByText('<b>hello</b>').waitFor();
+    await host.tab.getByRole('button', { name: 'Let in' }).click();
+    const href = await host.tab.getByRole('link', { name: 'Write the email' }).getAttribute('href');
+    assert.match(href, /^mailto:noor@example\.org\?subject=Your%20invitation%20to%20Twicesaid&body=Hello%20Noor%2C%0D%0A/);
+    assert.equal(href.split('?').length, 2);
+    assert.equal(href.split('&').length, 2);
+    await shot(host.tab, '2-let-in');
+    const link = /https?:\/\/\S+\/in\/[\w-]+/.exec(await host.tab.locator('.message').innerText())[0];
+    await guest.tab.goto(link);
+    await guest.tab.getByRole('heading', { name: 'Come in, Noor' }).waitFor();
+    await shot(guest.tab, '3-link');
+    await guest.tab.getByRole('button', { name: 'Join' }).click();
+    await guest.tab.getByRole('heading', { name: 'Start a chat' }).waitFor();
+    await shot(guest.tab, '4-in');
+    await host.tab.getByText('Nobody is waiting.').waitFor();
+    // A contact that is not one plain address is never made into a mail link.
+    await call('api/request', { name: 'Zed', contact: 'zed@example.org?cc=other@example.org', line: 'x' });
+    await host.tab.getByRole('button', { name: 'Let in' }).click();
+    await host.tab.getByRole('button', { name: 'Copy the message' }).waitFor();
+    assert.equal(await host.tab.locator('a.write').count(), 0);
+  }
 });

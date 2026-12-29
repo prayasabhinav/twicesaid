@@ -1,6 +1,6 @@
 # Twicesaid
 
-Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation.
+Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation; if nobody has sent you one, you can ask for it there.
 
 The name is for how an answer travels: it is said by your AI to you, and then by you to the others.
 
@@ -61,11 +61,12 @@ Starting a chat and copying an invitation to it are done in the same panel.
 
 ## Who sees what
 
-- What you type and send, the others in that chat see.
+- Everybody in the chat sees what you send.
 - Your Claude's answer is a draft that nobody else in the chat sees until you press *Send*. The draft, with what you asked, is already on the chat server by then.
 - A message from somebody else reaches your Claude only when you press *Send to Claude*.
 - The rest of your Claude Code session is never sent to the chat.
 - Whoever runs the server can read what is stored on it. Messages are not encrypted there.
+- Where the server takes requests for an invitation, the name, the address or number and the line are kept until the request is refused, the link is used, the link runs out after 7 days, or 30 days pass without an answer.
 - There is no analytics. The panel and the page contact only the chat server.
 
 ## What it does not do
@@ -77,6 +78,8 @@ Starting a chat and copying an invitation to it are done in the same panel.
 - Whoever started a chat can delete the whole of it. If they leave instead, the others keep it, and nobody can then invite to it or delete it.
 
 ## In a browser
+
+Somebody who is not signed in and opens the server's address sees a start page. It shows how a chat works with a made-up example, and the steps for joining or running one.
 
 The server also serves a chat page, so people without Claude Code can be in the same chat. They press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. It also has steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
 
@@ -115,7 +118,8 @@ In Docker the first link is printed in the log, so treat that log as private.
 | `HOST` | the address to listen on | 127.0.0.1, this computer only |
 | `CHAT_DB` | the database file | `twicesaid.db` |
 | `CHAT_URL` | the public address, for the first link | the local address |
-| `CHAT_PANEL` | set it to `prayasabhinav/twicesaid`, and the page shows people how to install the panel | the page says the panel is not published |
+| `CHAT_REQUESTS` | set it to `1`, and the start page lets a visitor ask for an invitation, which the first person on the server answers or refuses | everything is by invitation |
+| `CHAT_PANEL` | where the pages tell people to install the panel from, if you keep your own copy of it | `prayasabhinav/twicesaid` |
 
 ### How much it sends
 
@@ -123,10 +127,10 @@ Measured with `node load.mjs`, which makes up 40 people who send 200 messages be
 
 | What | Size |
 |---|---|
-| the page, loaded once | 113 KB, or 31 KB compressed |
+| the page, loaded once | 121 KB, or 33 KB compressed |
 | two fonts, loaded once | 27 KB |
 | the whole session, all 40 pages | 4.8 MB |
-| one page opened after the 200 messages | 9 KB |
+| one page opened after the 200 messages | 14 KB |
 
 The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to roughly 1 MB an hour for each panel left open (worked out, not measured).
 
