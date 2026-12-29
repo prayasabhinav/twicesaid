@@ -30,8 +30,8 @@
 .pic[data-scene="3"] .others { opacity: .25; }
 .pic.moved .answers-press:not(.off) { animation: answer .4s ease-out; }</style><rect x="-10" y="-10" width="360" height="364" rx="18" fill="#fbfaf6"/>
   <g class="others" data-s="1234"><g class="other"><circle cx="52" cy="24" r="12"/><path d="M31 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="77">Tanu</text></g><g class="other"><circle cx="264" cy="24" r="12"/><path d="M243 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="264" y="77">Ravi</text></g>
-    <path class="thread" d="M73 56h16"/><g class="ai-mark "><path d="M90 40h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="104" y="59">AI</text></g><path class="thread" d="M285 56h12"/><g class="ai-mark "><path d="M298 40h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="312" y="59">AI</text></g><path class="desk" d="M20 60H126"/><path class="desk" d="M232 60H330"/></g>
-  <g data-s="1234"><g class="you"><circle cx="52" cy="272" r="12"/><path d="M31 306c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="325">You</text></g><path class="thread" d="M73 304h198"/><g class="ai-mark "><path d="M272 288h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="286" y="307">AI</text></g><path class="desk" d="M20 308H320"/></g>
+    <path class="thread" d="M73 49h16"/><g class="ai-mark "><path d="M90 31h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="104" y="50">AI</text></g><path class="thread" d="M285 49h12"/><g class="ai-mark "><path d="M298 31h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="312" y="50">AI</text></g><path class="desk" d="M20 60H126"/><path class="desk" d="M232 60H330"/></g>
+  <g data-s="1234"><g class="you"><circle cx="52" cy="272" r="12"/><path d="M31 306c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="325">You</text></g><path class="thread" d="M73 297h198"/><g class="ai-mark "><path d="M272 279h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="286" y="298">AI</text></g><path class="desk" d="M20 308H320"/></g>
 
   
 
