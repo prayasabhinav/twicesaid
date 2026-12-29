@@ -142,10 +142,14 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : PANEL;
   const db = openDb(file);
   const qr = readFileSync(new URL('./vendor/qrcode-generator-2.0.4.js', import.meta.url), 'utf8');
-  const page = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8').replace('/*QR*/', () => qr).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'));
+  // The worked example is written once, in the start page, and the chats show it to somebody who has none yet.
+  const homeFile = readFileSync(new URL('./public/home.html', import.meta.url), 'utf8');
+  const example = (from, to) => homeFile.split(from + '\n')[1].split(to)[0];
+  const page = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8').replace('/*QR*/', () => qr).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'))
+    .replace('/*EXAMPLE*/', () => example('/*EXAMPLE*/', '/*END*/')).replace('<!--EXAMPLE-->', () => example('<!--EXAMPLE-->', '<!--END-->')).replace('//EXAMPLE', () => example('//EXAMPLE', '//END'));
   // The start page, for somebody who is not signed in. It draws the same scenes as the chats, taken from their page.
   const drawing = /<template id="picture">[\s\S]*?<\/template>/.exec(page)[0];
-  const home = readFileSync(new URL('./public/home.html', import.meta.url), 'utf8').replace('<!--PICTURE-->', () => drawing)
+  const home = homeFile.replace('<!--PICTURE-->', () => drawing)
     .replace('/*PIC*/', () => page.split('\n').filter((line) => line.startsWith('.pic')).join('\n')).replaceAll('__PANEL__', () => mod);
   const share = readFileSync(new URL('./images/share.png', import.meta.url));
   const csp = (html) => `default-src 'none'; script-src 'sha256-${createHash('sha256').update(html.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64')}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`;
@@ -379,7 +383,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       db.run('INSERT INTO request (id, name, contact, line, at) VALUES (?, ?, ?, ?, ?)', random(9), name, contact, line, Date.now());
       tell(firstId());
       // Nobody waits for the alert, and it carries nothing the visitor typed, because that is to be deleted from here.
-      mail?.send(mail.notify, 'Somebody asks to join Twicesaid', `Somebody has asked for an invitation to Twicesaid. Their request is here:\n${mail.url}/chats\n\nIt is deleted if it is not answered within ${REQUEST_DAYS} days.`);
+      mail?.send(mail.notify, 'Somebody asks to join Twicesaid', `Somebody has asked for an invitation to Twicesaid. Their request is here:\n${mail.url}/chats#asking\n\nIt is deleted if it is not answered within ${REQUEST_DAYS} days.`);
       return send(res, 200, { contact });
     }
 

@@ -18,7 +18,8 @@
 @font-face { font-family: 'Red Hat Mono'; src: url(/fonts/redhatmono.woff2) format('woff2'); font-weight: 400 600; font-display: swap; }
 /* navy is the ordinary "go"; salmon marks a person letting something across to or from an AI; butter is an AI's words */
 :root { --navy: #00087a; --salmon: #ffad99; --butter: #fff899; --ink: #15151c; --soft: #5b5b66; --rule: #e4e2dc; --paper: #fbfaf6; --white: #ffffff;
-  --ai: color-mix(in srgb, var(--butter) 38%, var(--white)); --ui: 'Gabarito', system-ui, sans-serif; --mono: 'Red Hat Mono', monospace; }
+  --ai: color-mix(in srgb, var(--butter) 38%, var(--white)); --ui: 'Gabarito', system-ui, sans-serif; --mono: 'Red Hat Mono', monospace;
+  --pad: max(22px, (100vw - 1360px) / 2); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -40,7 +41,7 @@ input, textarea { border: 1.5px solid var(--soft); border-radius: 10px; padding:
 /* pages before the chats */
 #front { min-height: 100%; display: flex; justify-content: center; align-items: flex-start; padding: clamp(28px, 12vh, 140px) 22px 32px; }
 .column { width: 100%; max-width: 430px; display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
-.column h1 { font-size: 30px; line-height: 1.12; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.column h1 { font-size: clamp(30px, 2.8vw, 40px); line-height: 1.08; letter-spacing: -.018em; color: var(--navy); overflow-wrap: anywhere; }
 .column h2 { font-size: 19px; margin-top: 10px; }
 form.stack { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -48,20 +49,33 @@ ol.steps { padding-left: 1.3em; display: flex; flex-direction: column; gap: 14px
 ol.steps li > * + * { margin-top: 8px; }
 
 /* the chats */
-#app { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
-#rail { display: flex; flex-direction: column; min-height: 0; border-right: 1.5px solid var(--rule); }
-#rail header { display: flex; justify-content: space-between; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 16px 12px; }
-.word { font-weight: 700; font-size: 20px; color: var(--navy); text-decoration: none; }
+#app { display: grid; grid-template: auto minmax(0, 1fr) / calc(var(--pad) + 290px) minmax(0, 1fr); height: 100%; }
+#bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 18px; min-height: 60px; padding: calc(6px + env(safe-area-inset-top)) var(--pad) 6px; }
+#bar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+#bar .text { text-decoration: none; padding-inline: 0; }
+#bar .text:hover { text-decoration: underline; }
+.word { font-weight: 700; font-size: 22px; color: var(--navy); text-decoration: none; }
 /* the mark: a closing quotation, said once by the AI and once by its person */
 .word::before { content: ''; display: inline-block; width: 1.4em; height: .95em; margin-right: .4em; vertical-align: -.1em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 88 60'%3E%3Cg stroke='%2300087a' stroke-width='5' stroke-linejoin='round'%3E%3Cpath fill='%23fff899' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3Cpath fill='%2300087a' transform='translate(46)' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
-#list { flex: 1; overflow-y: auto; }
-#list button { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 14px 16px; background: none; font-weight: 400; }
-#list button[aria-current="true"] { background: var(--white); box-shadow: inset 4px 0 0 var(--navy); }
-#list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px 14px calc(14px + env(safe-area-inset-bottom)) calc(var(--pad) - 14px); }
+#list button { display: block; flex: none; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: none; font-weight: 400; }
+#list button:hover { background: var(--rule); }
+#list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+#list b { font-size: 17px; }
 #list span { color: var(--soft); }
-#list em { font-style: normal; font-weight: 600; font-size: 13px; background: var(--salmon); border-radius: 6px; padding: 1px 8px; display: inline-block; margin-top: 4px; }
-#rail footer { border-top: 1.5px solid var(--rule); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; }
-#main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--white); }
+#list button[aria-current="true"] { background: var(--navy); color: var(--white); }
+#list button[aria-current="true"] span { color: color-mix(in srgb, var(--white) 80%, var(--navy)); }
+#list em { font-style: normal; font-weight: 600; font-size: 13px; background: var(--salmon); color: var(--ink); border-radius: 6px; padding: 1px 8px; display: inline-block; margin-top: 4px; }
+#main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--white); border: solid var(--rule); border-width: 1.5px 0 0 1.5px; border-radius: 28px 0 0 0; overflow: hidden; }
+/* nobody has a list before the first chat, and the first page is laid out as the start page is */
+#app.none #list { display: none; }
+#app.none #main { grid-column: 1 / -1; background: none; border: 0; border-radius: 0; }
+#app:not(.first) .stage { display: none; }
+#app.first { height: max(100dvh, 620px); grid-template: auto minmax(0, 1fr) / calc(var(--pad) + 370px) minmax(0, 1fr); }
+#app.first #main { grid-column: 1; }
+#app.first #panel { align-items: center; padding: 16px 36px 24px var(--pad); }
+#app.first h1 { font-size: clamp(34px, 3.4vw, 50px); line-height: 1.04; letter-spacing: -.022em; }
+#app.first .stage { border-radius: 28px 0 0 0; }
 #panel { flex: 1; overflow-y: auto; padding: clamp(18px, 6vh, 72px) 22px calc(32px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: flex-start; }
 #chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #top { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) clamp(10px, 3vw, 28px) 8px; border-bottom: 1.5px solid var(--rule); }
@@ -170,8 +184,7 @@ details > * + * { margin-top: 10px; }
 .pic.moved .answers-press:not(.off) { animation: answer .4s ease-out; }
 @keyframes answer { from { translate: 0 10px; } }
 @media (prefers-reduced-motion: reduce) { .pic g[data-s] { transition: none; } .pic.moved .answers-press:not(.off) { animation: none; } }
-.beside { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px; width: 100%; }
-.beside > .column { flex: 0 1 400px; }
+/*EXAMPLE*/
 .tip { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 8px; border: 1.5px solid var(--navy); border-radius: 10px; padding: 6px 10px; font-size: 14px; background: var(--white); }
 .tip button { min-height: 32px; }
 .ai .label::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: var(--butter); border: 1.5px solid var(--navy); border-radius: 0 4px 4px 4px; }
@@ -180,21 +193,28 @@ dialog::backdrop { background: rgb(21 21 28 / .6); }
 dialog .qr { width: 100%; }
 #toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); translate: -50% 0; background: var(--ink); color: var(--white); padding: 10px 16px; border-radius: 10px; font-size: 15px; width: max-content; max-width: calc(100vw - 32px); z-index: 5; }
 
+@media (max-width: 999px) {
+  #app.first { display: block; height: auto; }
+  #app.first #panel { padding: 8px var(--pad) 28px; }
+  #app.first .column { max-width: none; }
+  #app.first .stage { border-radius: 0; }
+}
 @media (max-width: 759px) {
-  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  #rail { border-right: 0; }
-  #app.on-main #rail, #app:not(.on-main) #main { display: none; }
+  #app { grid-template-columns: minmax(0, 1fr); }
+  #main { border: 0; border-radius: 0; }
+  #asking { order: 1; flex: 1 1 100%; }
+  #app.on-main:not(.none) :is(#bar, #list), #app:not(.on-main) #main { display: none; }
   #back { display: inline-flex; }
 }
 </style>
 <body>
 <div id="front" hidden></div>
 <div id="app" hidden>
-  <nav id="rail" aria-label="Your chats">
-    <header><a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a><button id="new" class="go small">New chat</button></header>
-    <div id="list"></div>
-    <footer><button id="asking" class="text" hidden></button><button id="connect">Connect my AI</button><button id="how" class="text">How it works</button></footer>
-  </nav>
+  <header id="bar">
+    <a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a>
+    <nav aria-label="Twicesaid"><button id="asking" hidden></button><button id="how" class="text">How it works</button><button id="connect" class="text">Connect my AI</button><button id="new" class="go small">New chat</button></nav>
+  </header>
+  <nav id="list" aria-label="Your chats"></nav>
   <main id="main">
     <div id="panel"></div>
     <section id="chat">
@@ -220,6 +240,7 @@ dialog .qr { width: 100%; }
       </div>
     </section>
   </main>
+<!--EXAMPLE-->
 </div>
 <template id="picture"><svg class="pic" viewBox="0 0 340 344" role="img">
   <g class="others" data-s="1234"><g class="other"><circle cx="52" cy="24" r="12"/><path d="M31 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="77">Tanu</text></g><g class="other"><circle cx="264" cy="24" r="12"/><path d="M243 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="264" y="77">Ravi</text></g>
@@ -272,7 +293,7 @@ const button = (label, onclick, className = '') => h('button', { type: 'button',
 const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 
-let state = null, view = 'list', current = null, shown = '', toastTimer;
+let state = null, view = location.hash === '#asking' ? 'requests' : 'list', current = null, shown = '', toastTimer;
 // What this page has made and the server cannot show again.
 const single = {}, typed = {}, seen = new Set(), copied = new Set();
 let groupMax = 40, wantGroup = false, address = null, boxCode = null, panelCode = null, ownLink = null, leaving = false, deleting = null;
@@ -348,7 +369,7 @@ const SCENES = {
 };
 
 // One picture that changes as the person moves it. With no way to move it, it is a still of its first scene.
-function how(order, { still, done, doneLabel, skip, lines = {} } = {}) {
+function how(order, { still, done, doneLabel, skip } = {}) {
   const pic = $('picture').content.firstElementChild.cloneNode(true);
   const line = h('p', { className: 'line', ariaLive: 'polite' }), count = h('span', { className: 'count' });
   let at = 0, from = null;
@@ -360,7 +381,7 @@ function how(order, { still, done, doneLabel, skip, lines = {} } = {}) {
     pic.dataset.scene = n;
     pic.setAttribute('aria-label', SCENES[n].says);
     for (const g of pic.querySelectorAll('g[data-s]')) g.classList.toggle('off', !g.dataset.s.includes(n));
-    line.textContent = lines[n] ?? SCENES[n].line;
+    line.textContent = SCENES[n].line;
     if (still) return;
     count.textContent = `${at + 1} of ${order.length}`;
     back.disabled = at === 0;
@@ -456,6 +477,9 @@ async function start() {
       e.status === 401 && h('p', {}, h('a', { href: '/' }, 'What Twicesaid is, and where to start.')));
   }
   if (!state.me.name) return front(h('h1', {}, 'What should others call you?'), oneField('Your name', 'Your name', 'Continue', async (name) => { await call('me', { name }); await start(); }));
+  // The mail that says somebody is asking leads straight to them. Opened again later, the page starts as usual.
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (view === 'requests' && !state.requests) view = 'list';
   if (view === 'list' && (state.chats.length === 1 || (state.chats.length && matchMedia('(min-width: 760px)').matches))) { current = state.chats[0].id; view = 'chat'; }
   render();
   listen();
@@ -573,6 +597,9 @@ function render() {
   else if (['chat', 'share', 'details'].includes(view) && !chatNow()) view = 'list';
   const chat = chatNow();
   $('app').classList.toggle('on-main', view !== 'list');
+  $('app').classList.toggle('none', !state.chats.length);
+  $('app').classList.toggle('first', !state.chats.length && view === 'start');
+  $('new').hidden = !state.chats.length;
 
   $('list').replaceChildren(...state.chats.map((c) => {
     const last = c.messages.findLast((m) => !m.notice);
@@ -581,8 +608,9 @@ function render() {
   }));
 
   const waitingNow = state.requests?.filter((r) => !r.answered).length ?? 0;
-  $('asking').hidden = !state.requests?.length;
+  $('asking').hidden = !state.requests?.length || view === 'requests';
   $('asking').textContent = askingWords(waitingNow);
+  $('asking').className = waitingNow ? 'cross small' : 'text';
   $('chat').hidden = view !== 'chat';
   $('panel').hidden = view === 'chat';
   if (view !== 'chat') return renderPanel(chat);
@@ -615,16 +643,12 @@ function renderPanel(chat) {
   const me = state.me;
   const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, boxCode, panelCode, ownLink, single[current],
     view === 'share' && chat.group, view === 'details' && [chat.members, chat.stopped, chat.name, chat.askPrompt],
-    view === 'connect' && [me.hasConnector, me.hasBox, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && [state.chats.length, state.requests],
+    view === 'connect' && [me.hasConnector, me.hasBox, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
     view === 'requests' && [state.requests, letIn]]);
   if (now === shown) return;
   shown = now;
   const views = { list: () => [h('p', { className: 'small-print' }, 'Choose a chat.')], start: startView, how: howView, share: () => shareView(chat), details: () => detailsView(chat), connect: connectView, requests: requestsView };
-  const column = h('div', { className: 'column' }, views[view]());
-  // The maker's first empty screen has the introduction beside the field, with sharing as its last picture.
-  $('panel').replaceChildren(view === 'start' && !state.chats.length
-    ? h('div', { className: 'beside' }, column, h('div', { className: 'column' }, how([2, 3, 4, 1], { lines: { 1: 'Then send one link. Each person joins with their own AI.' } })))
-    : column);
+  $('panel').replaceChildren(h('div', { className: 'column' }, views[view]()));
 }
 
 let howOrder = [1, 2, 3, 4];
@@ -668,7 +692,7 @@ function requestsView() {
           r.answered && letIn[r.id] ? answerTo(r) : null,
           h('div', { className: 'row' }, button(r.answered ? `Make a new link${r.byMail ? ' and mail it' : ''}` : `Let in${r.byMail ? ' and mail the link' : ''}`, (e) => makeLink(r, e.currentTarget), r.answered ? 'small' : 'cross small'),
             button('No', () => act(`requests/${r.id}/no`), 'small'))))]
-      : h('p', {}, 'Nobody is waiting.'),
+      : [h('p', {}, 'Nobody is waiting.'), h('p', { className: 'small-print' }, 'A request goes from this page when the person joins, when you press No, or when it runs out.')],
   ];
 }
 
@@ -678,9 +702,6 @@ function startView() {
     h('h1', {}, 'Start a chat'),
     startForm(),
     h('p', { className: 'small-print' }, 'Next you get a link to send. Were you sent one yourself? Open it instead.'),
-    state.chats.length ? null : h('div', {}, button('Connect my AI', () => go('connect'), 'text')),
-    // On a narrow screen with no chats the side list is out of sight.
-    !state.chats.length && state.requests?.length ? h('div', {}, button(askingWords(state.requests.filter((r) => !r.answered).length), () => go('requests'), 'text')) : null,
   ];
 }
 
@@ -929,6 +950,8 @@ async function askedIn(key) {
 }
 
 const token = /^\/i\/([\w-]+)$/.exec(location.pathname)?.[1], asked = /^\/in\/([\w-]+)$/.exec(location.pathname)?.[1];
+//EXAMPLE
+
 token ? invitation(token) : asked ? askedIn(asked) : start();
 </script>
 </body>

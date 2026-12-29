@@ -778,7 +778,7 @@ test('30. mail: an alert that names nobody, the link to one plain address, and a
   await ask('Noor', 'noor@example.org', 'I teach.');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], 'host@example.org');
-  assert.match(sent[0][2], /https:\/\/chat\.example\.org\/chats/);
+  assert.match(sent[0][2], /https:\/\/chat\.example\.org\/chats#asking/);
   assert.doesNotMatch(sent[0].join(' '), /noor|teach/i);
   const [one] = await waiting();
   assert.equal(one.byMail, true);
@@ -821,7 +821,11 @@ test('31. a request answered by mail, in the browser', async (t) => {
     const tab = await context.newPage();
     tab.on('pageerror', (e) => assert.fail(e.message));
     await tab.goto(`${base}/chats`);
-    await tab.getByRole('button', { name: '1 person is asking to join' }).filter({ visible: true }).first().click();
+    await tab.getByRole('button', { name: '1 person is asking to join' }).click();
+    await tab.getByRole('heading', { name: 'Asking to join' }).waitFor();
+    await tab.goto('about:blank');
+    await tab.goto(`${base}/chats#asking`);   // the address in the mail
+    await tab.getByRole('heading', { name: 'Asking to join' }).waitFor();
     if (process.env.SHOTS) await tab.screenshot({ path: join(process.env.SHOTS, `${width}-mail-1-asking.png`) });
     await tab.getByRole('button', { name: 'Let in and mail the link' }).dblclick();
     await tab.getByText('The invitation has been mailed to noor@example.org.').waitFor();
@@ -832,6 +836,14 @@ test('31. a request answered by mail, in the browser', async (t) => {
     await tab.getByText('The mail did not go. Send this message yourself.').waitFor();
     await tab.getByRole('link', { name: 'Write the email' }).waitFor();
     if (process.env.SHOTS) await tab.screenshot({ path: join(process.env.SHOTS, `${width}-mail-3-failed.png`) });
+    await tab.getByRole('button', { name: 'No', exact: true }).click();
+    await tab.getByText('Nobody is waiting.').waitFor();
+    await tab.reload();
+    await tab.getByRole('heading', { name: 'Start a chat' }).waitFor();
+    // Before the first chat, the start page's example is there to be tried.
+    await tab.getByRole('button', { name: 'Send to my AI' }).click();
+    await tab.locator('#send').click();
+    assert.match(await tab.locator('#theirs').innerText(), /Asha’s AI[\s\S]*wood ash/);
   }
 });
 
