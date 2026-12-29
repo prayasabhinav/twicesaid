@@ -33,25 +33,25 @@ button.go, a.btn.go { background: var(--navy); border-color: var(--navy); color:
 :focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
 
 header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 18px; min-height: var(--bar); padding: 6px var(--pad); }
-.word { font-weight: 700; font-size: 22px; color: var(--navy); }
+.word { font-weight: 700; font-size: 22px; color: var(--navy); text-decoration: none; }
 .word::before { content: ''; display: inline-block; width: 1.4em; height: .95em; margin-right: .4em; vertical-align: -.1em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 88 60'%3E%3Cg stroke='%2300087a' stroke-width='5' stroke-linejoin='round'%3E%3Cpath fill='%23fff899' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3Cpath fill='%2300087a' transform='translate(46)' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 15px; font-weight: 600; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; }
 nav a.btn { min-height: 36px; }
 
 /* the opening: what it is on paper, the example on a navy table */
-.open { display: grid; grid-template-columns: calc(var(--pad) + 370px) minmax(0, 1fr); height: calc(100dvh - var(--bar)); min-height: 560px; max-height: 860px; }
+.open { display: grid; grid-template-columns: calc(var(--pad) + 370px) minmax(0, 1fr); height: calc(100dvh - var(--bar)); min-height: 560px; max-height: 760px; }
 .intro { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 16px 36px 24px var(--pad); }
 .intro h1 { font-size: clamp(34px, 3.4vw, 50px); line-height: 1.04; letter-spacing: -.022em; color: var(--navy); }
 .intro .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .said { color: var(--soft); }
-.stage { background: var(--navy); color: var(--white); display: flex; flex-direction: column; justify-content: center; min-height: 0; padding: 14px var(--pad) 18px 32px; border-radius: 28px 0 0 28px; gap: 10px; }
-.stage > * { width: 100%; max-width: 880px; }
+.stage { background: var(--navy); color: var(--white); display: flex; flex-direction: column; justify-content: center; min-height: 0; padding: 14px 32px 18px; border-radius: 28px 0 0 28px; gap: 10px; }
+.stage > * { width: 100%; max-width: 1180px; }
 .tell { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; min-height: 48px; }
 .tell p { font-size: 19px; font-weight: 600; line-height: 1.25; }
 .tell button { min-height: 36px; white-space: nowrap; }
 .stage :focus-visible { outline-color: var(--butter); }
-.screens { flex: 1; min-height: 0; max-height: 620px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.screens { flex: 1; min-height: 0; max-height: 540px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .screen { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .screen h2 { font-size: 15px; font-weight: 600; }
 .window { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--white); color: var(--ink); border-radius: 16px; overflow: hidden; }
@@ -120,14 +120,15 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   .intro .row { display: flex; }
   .screens { display: flex; flex-direction: column; height: auto; max-height: none; gap: 14px; }
   .window { flex: none; }
-  .thread { flex: none; overflow: visible; min-height: 200px; }
+  .thread { flex: none; overflow: visible; }
+  .before { display: none; }
   .tell { min-height: 76px; }
 }
 @media (prefers-reduced-motion: reduce) { .msg.arrives { animation: none; } }
 </style>
 <body>
 <header>
-  <span class="word">Twicesaid</span>
+  <a class="word" href="/about" aria-label="Twicesaid, the start page">Twicesaid</a>
   <nav aria-label="On this page">
     <a href="#start">Start</a>
     <a href="#sees">Who sees what</a>
@@ -151,6 +152,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
         <div class="window">
           <div class="top">Seed library<span>you are Asha</span></div>
           <div class="thread">
+            <div class="msg before"><span class="face" aria-hidden="true">R</span><p class="who"><b>Ravi</b></p><p>The seed library opens on Saturday. I can bring the jars.</p></div>
+            <div class="msg before"><span class="face" aria-hidden="true">T</span><p class="who"><b>Tanu</b></p>
+              <div class="card"><p class="label">Tanu’s AI</p><p class="part">What Tanu asked</p><p class="asked">How many bean seeds should each family take home?</p><p class="part">What it answered</p><p>About thirty. That sows one short row and leaves a few to give back.</p></div></div>
+            <div class="msg before mine"><span class="face" aria-hidden="true">A</span><p class="who"><b>You</b></p><p>Thirty each, then. I will write the labels.</p></div>
             <div class="msg"><span class="face" aria-hidden="true">T</span><p class="who"><b>Tanu</b></p><p>The beans from last year went soft. How should we keep seed dry this time?</p>
               <div class="act" id="give-act"><button type="button" class="cross" id="give">Send to my AI</button></div></div>
             <div class="msg mine draft" id="draft" hidden><span class="face" aria-hidden="true">A</span><p class="who"><b>You</b></p>
@@ -164,6 +169,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
         <div class="window">
           <div class="top">Seed library<span>you are Tanu</span></div>
           <div class="thread">
+            <div class="msg before"><span class="face" aria-hidden="true">R</span><p class="who"><b>Ravi</b></p><p>The seed library opens on Saturday. I can bring the jars.</p></div>
+            <div class="msg before mine"><span class="face" aria-hidden="true">T</span><p class="who"><b>You</b></p>
+              <div class="card"><p class="label">Your AI</p><p class="part">What I asked my AI</p><p class="asked">How many bean seeds should each family take home?</p><p class="part">What it answered</p><p>About thirty. That sows one short row and leaves a few to give back.</p></div></div>
+            <div class="msg before"><span class="face" aria-hidden="true">A</span><p class="who"><b>Asha</b></p><p>Thirty each, then. I will write the labels.</p></div>
             <div class="msg mine"><span class="face" aria-hidden="true">T</span><p class="who"><b>You</b></p><p>The beans from last year went soft. How should we keep seed dry this time?</p></div>
             <div class="msg" id="arrived" hidden><span class="face" aria-hidden="true">A</span><p class="who"><b>Asha</b></p>
               <div class="card"><p class="label">Asha’s AI</p><p class="part">What Asha asked</p><p class="asked">How do I keep bean seed dry through the rains?</p><p class="part">What it answered</p><p>Dry it in shade until it snaps when bent. Keep it in a lidded steel tin with a little wood ash.</p></div></div>
@@ -261,6 +270,11 @@ const $ = (id) => document.getElementById(id);
 
 // ---------- the example ----------
 
+const newest = () => document.querySelectorAll('.thread').forEach((el) => (el.scrollTop = el.scrollHeight));
+newest();
+addEventListener('resize', newest);
+document.fonts.ready.then(newest);
+
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 let writing;
 const tell = (words) => ($('tell').textContent = words);
@@ -294,6 +308,7 @@ $('again').onclick = () => {
   $('arrived').classList.remove('arrives');
   $('draft-label').textContent = 'My AI, a draft only you can see';
   $('give-act').hidden = $('send-act').hidden = false;
+  newest();
   tell('Tanu has asked something. Press Send to my AI.');
   $('give').focus({ preventScroll: true });
 };
