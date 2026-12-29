@@ -8,6 +8,12 @@ The name is for how an answer travels: it is said by your AI to you, and then by
 
 ![Three people at desks, each beside an AI of their own](images/banner.svg)
 
+## Why guided
+
+A student can read an AI's answer and believe they can do the work before they are ready for it. I think guided AI chats are the best way to keep AI from short-circuiting learning: a teacher can read what the student sends, both the question and the answer, and say what to try next.
+
+Published studies support part of this. At a high school in Turkey, students who practised with an ordinary AI chat did 17% worse in a later exam without it than students who never had it ([Bastani and others, 2025](https://doi.org/10.1073/pnas.2422633122)). Across 19 studies, students gained far more from AI when a teacher supported them while they used it ([Gu and Yan, 2025](https://doi.org/10.1177/07356331251349620)). None of the studies tested a chat like this one, and no class has used Twicesaid yet. The rest, with one study that found no gain from hints, is in my note, [Guided AI chats](https://prayasabhinav.net/notes/guided-ai-chats).
+
 ## Install
 
 You need [Claude Code](https://claude.com/claude-code), which runs in a terminal. If you use another AI, or none, you can join the same chat [in a browser](#in-a-browser). At the prompt of a Claude Code session, type this and say yes to what it asks:

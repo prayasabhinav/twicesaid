@@ -99,6 +99,7 @@ nav a.btn { min-height: 36px; }
 
 /* below the opening */
 section.below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 28px 64px; padding: 72px var(--pad); align-items: start; scroll-margin-top: 8px; }
+.why { display: grid; gap: 16px; }
 .below h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.08; letter-spacing: -.018em; margin-bottom: 14px; color: var(--navy); }
 .pic { display: block; width: 100%; max-width: 320px; height: auto; margin-top: 18px; font: 13.5px var(--ui); fill: var(--ink); }
 /*PIC*/
@@ -140,6 +141,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   <a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a>
   <nav aria-label="On this page">
     <a href="#start">Start</a>
+    <a href="#why">Why guided</a>
     <a href="#sees">Who sees what</a>
     <a href="https://github.com/prayasabhinav/twicesaid" rel="noreferrer">GitHub</a>
     <a id="mine" class="btn go" href="/chats" hidden>Open my chats</a>
@@ -254,6 +256,18 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
         <li><p>In your chat, press <em>Invite</em>. One link lets one person in, and a group link lets a whole class in for 7 days unless you turn it off sooner.</p></li>
       </ol>
     </div>
+  </div>
+</section>
+
+<section class="below" id="why">
+  <div>
+    <h2>Why guided?</h2>
+    <p>I think guided AI chats are the best way to keep AI from short-circuiting learning.</p>
+  </div>
+  <div class="why">
+    <p>A student can read an AI’s answer and believe they can do the work before they are ready for it. In a guided chat a teacher can read what the student sends, both the question and the answer, and say what to try next.</p>
+    <p>Published studies support part of this. At a high school in Turkey, students who practised with an ordinary AI chat did 17% worse in a later exam without it than students who never had it. Across 19 studies, students gained far more from AI when a teacher supported them while they used it.</p>
+    <p>None of the studies tested a chat like this one, and no class has used Twicesaid yet. <a href="https://prayasabhinav.net/notes/guided-ai-chats" rel="noreferrer">Read the note with the studies</a></p>
   </div>
 </section>
 
