@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { parseAddress } from './register'
 
 const PANE = { plugin: 'twicesaid', component: 'Pane', requestId: 'twicesaid', surface: 'terminal',
   props: { title: 'Chat', isFocused: false, bodyColumns: 46, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
@@ -165,4 +166,9 @@ test('a person can copy the link that signs them in', async ($, on) => {
   await ui.press({ key: 'mine' })
   expect(copied.length).toBe(1)
   expect(/^https?:\/\/[^/]+\/k\/abc$/.test(copied[0]!)).toBe(true)
+})
+
+test('the address of the server or of its chat page is taken, and a link is not', () => {
+  for (const end of ['', '/', '/chats', '/chats/']) expect(parseAddress(`https://chat.example${end}`)).toBe('https://chat.example')
+  for (const end of ['/k/abc', '/i/abc', '/chatsx']) expect(parseAddress(`https://chat.example${end}`)).toBe(null)
 })

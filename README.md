@@ -79,9 +79,9 @@ Starting a chat and copying an invitation to it are done in the same panel.
 
 ## In a browser
 
-Somebody who is not signed in and opens the server's address sees a start page. It shows how a chat works with a made-up example, and the steps for joining or running one.
+The server's own address is a start page. It shows how a chat works with a made-up example, and the steps for joining or running one.
 
-The server also serves a chat page, so people without Claude Code can be in the same chat. They press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. It also has steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
+The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. They press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. It also has steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
 
 <img src="images/question-and-answer.gif" width="390" alt="A question arrives, is copied for an AI, the answer is pasted back as a draft, and the other person receives it.">
 

@@ -180,7 +180,7 @@ test('7. markup in a message is shown as text', async (t) => {
     const context = await browser.newContext();
     await context.addCookies([{ name: 'key', value: people.ravi.key, url: at }]);
     const tab = await context.newPage();
-    await tab.goto(at);
+    await tab.goto(`${at}/chats`);
     await tab.locator('#list').getByRole('button', { name: /Seed library/ }).click();
     await tab.getByText(nasty, { exact: true }).last().waitFor();
     // A bubble at opacity 0 still counts as visible to Playwright, so ask what is painted.
@@ -590,7 +590,7 @@ test('23. whoever started a chat can delete it for everybody, and nobody else ca
   db.close();
 });
 
-test('24. a stranger gets the start page, somebody signed in gets the chats, and a preview gives away nothing', async () => {
+test('24. everybody gets the start page, the chats have an address of their own, and a preview gives away nothing', async () => {
   const get = async (path, cookie, headers = {}) => {
     const res = await fetch(at + path, { redirect: 'manual', headers: { ...headers, ...(cookie && { Cookie: `key=${cookie}` }) } });
     return { status: res.status, type: res.headers.get('content-type'), csp: res.headers.get('content-security-policy'), text: await res.text() };
@@ -599,16 +599,17 @@ test('24. a stranger gets the start page, somebody signed in gets the chats, and
   assert.match(stranger.text, /Where do you start\?/);
   assert.doesNotMatch(stranger.text, /id="app"|__[A-Z]+__|<!--PICTURE|\/\*PIC/);
   assert.match(stranger.csp, /default-src 'none'; script-src 'sha256-/);
-  assert.match((await get('/', people.asha.key)).text, /id="app"/);
+  assert.match((await get('/chats', people.asha.key)).text, /id="app"/);
   assert.match((await get('/', 'not-a-key')).text, /Where do you start\?/);
-  assert.match((await get('/about', people.asha.key)).text, /Where do you start\?/);
+  assert.match((await get('/', people.asha.key)).text, /Where do you start\?/);
+  assert.equal((await get('/about')).status, 302);
   assert.match(stranger.text, new RegExp(`og:image" content="${at}/images/share\\.png"`));
   assert.match((await get('/', null, { 'x-forwarded-proto': 'https' })).text, /og:url" content="https:/);
   assert.equal((await get('/images/share.png')).type, 'image/png');
   const secret = await newChat('Surprise party for Meera');
   const token = (await request(people.asha, `chats/${secret}/invite`, {})).body.path.slice(3);
   const own = (await request(people.asha, 'link', {})).body.path;
-  for (const path of [`/i/${token}`, own, '/', '/about']) {
+  for (const path of [`/i/${token}`, own, '/', '/chats']) {
     const seen = await get(path);
     assert.doesNotMatch(seen.text, /Surprise|Meera/, path);
   }
@@ -620,7 +621,7 @@ test('25. the start page: the example changes the other screen only on Send, and
   catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   // Another site, to arrive from: a browser keeps the key back on such a visit.
-  const elsewhere = createServer((req, res) => res.end(`<a href="${at}/">go</a>`)).listen(0, 'localhost');
+  const elsewhere = createServer((req, res) => res.end(`<a href="${at}/chats">go</a>`)).listen(0, 'localhost');
   await new Promise((r) => elsewhere.once('listening', r));
   try {
     const context = await browser.newContext();
@@ -660,7 +661,7 @@ test('25. the start page: the example changes the other screen only on Send, and
     assert.deepEqual([faults, away], [[], []]);
 
     await context.addCookies([{ name: 'key', value: people.asha.key, url: at, sameSite: 'Strict' }]);
-    await tab.goto(`${at}/about`);
+    await tab.goto(at);
     await tab.getByRole('link', { name: 'Open my chats' }).click();
     await tab.locator('#list').waitFor({ state: 'attached' });
     await tab.goto(`http://localhost:${elsewhere.address().port}/`);
@@ -761,8 +762,8 @@ test('28. only the first person, at their own page, sees or answers a request; o
   assert.equal((await off.ask('Noor')).status, 404);
   assert.equal((await off.call('api/join/anything')).status, 404);
   assert.equal((await off.call('in/anything')).status, 404);
-  assert.doesNotMatch((await off.call('about')).body, /I need an invitation|id="ask"/);
-  assert.match((await call('about')).body, /I need an invitation/);
+  assert.doesNotMatch((await off.call('')).body, /I need an invitation|id="ask"/);
+  assert.match((await call('')).body, /I need an invitation/);
   assert.equal(await off.waiting(), undefined);
 });
 
@@ -783,7 +784,7 @@ test('29. asking in the browser, from the request to the chats, at both widths',
     const shot = (tab, name) => process.env.SHOTS && tab.screenshot({ path: join(process.env.SHOTS, `${width}-ask-${name}.png`) });
     const host = await window_(), guest = await window_();
     await host.context.addCookies([{ name: 'key', value: 'firstkey', url: base }]);
-    await host.tab.goto(base);
+    await host.tab.goto(`${base}/chats`);
     await host.tab.locator('#app').waitFor();
     await guest.tab.goto(base);
     await guest.tab.getByRole('button', { name: 'I need an invitation' }).click();

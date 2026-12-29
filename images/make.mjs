@@ -90,7 +90,7 @@ const open = async (key, viewport, deviceScaleFactor) => {
   // Somebody who has used it before: no offers and no pointers in these pictures.
   await context.addInitScript(() => { localStorage.setItem('how-offered', 'true'); localStorage.setItem('tips', JSON.stringify({ draft: true, message: true, group: true })); });
   const tab = await context.newPage();
-  await tab.goto(at);
+  await tab.goto(`${at}/chats`);
   await tab.locator('#list').waitFor({ state: 'attached' });
   return tab;
 };

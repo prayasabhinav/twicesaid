@@ -648,14 +648,15 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       if (req.method === 'GET' && path.startsWith('/k/')) {
         if (!personByKey(db, path.slice(3))) return send(res, 404, { error: 'This link does not work any more.' });
         signIn(req, res, path.slice(3));
-        return res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }).end();
+        return res.writeHead(302, { Location: '/chats', 'Cache-Control': 'no-store' }).end();
       }
-      if (req.method === 'GET' && (path === '/about' || (path === '/' && !whoIs(req)))) {
+      if (req.method === 'GET' && path === '/about') return res.writeHead(302, { Location: '/' }).end();   // its earlier address
+      if (req.method === 'GET' && path === '/') {
         // A preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
         const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
         return html(res, start.replaceAll('__ORIGIN__', `${secure(req) ? 'https' : 'http'}://${host}`), homeCsp);
       }
-      if (req.method === 'GET' && (path === '/' || path.startsWith('/i/') || (requests && path.startsWith('/in/')))) return html(res, page, pageCsp);
+      if (req.method === 'GET' && (path === '/chats' || path.startsWith('/i/') || (requests && path.startsWith('/in/')))) return html(res, page, pageCsp);
       if (req.method === 'GET' && path === '/images/share.png') return res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' }).end(share);
       if (req.method === 'GET' && fonts[path]) return res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'max-age=31536000', 'Access-Control-Allow-Origin': '*' }).end(fonts[path]);
       send(res, 404, { error: 'Not found.' });

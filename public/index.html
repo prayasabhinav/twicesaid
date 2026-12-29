@@ -183,7 +183,7 @@ dialog .qr { width: 100%; }
 <div id="front" hidden></div>
 <div id="app" hidden>
   <nav id="rail" aria-label="Your chats">
-    <header><a class="word" href="/about" aria-label="Twicesaid, the start page">Twicesaid</a><button id="new" class="go small">New chat</button></header>
+    <header><a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a><button id="new" class="go small">New chat</button></header>
     <div id="list"></div>
     <footer><button id="asking" class="text" hidden></button><button id="connect">Connect my AI</button><button id="how" class="text">How it works</button></footer>
   </nav>
@@ -399,7 +399,7 @@ const offered = () => { remember('how-offered', true); try { sessionStorage.remo
 function front(...kids) {
   $('app').hidden = true;
   $('front').hidden = false;
-  $('front').replaceChildren(h('div', { className: 'column' }, h('a', { className: 'word', href: '/about', ariaLabel: 'Twicesaid, the start page' }, 'Twicesaid'), ...kids));
+  $('front').replaceChildren(h('div', { className: 'column' }, h('a', { className: 'word', href: '/', ariaLabel: 'Twicesaid, the start page' }, 'Twicesaid'), ...kids));
 }
 function oneField(label, placeholder, press, onText, maxLength = 40) {
   const input = h('input', { maxLength, required: true, placeholder, ariaLabel: label, autocomplete: label === 'Your name' ? 'name' : 'off' });
@@ -414,10 +414,10 @@ async function invitation(token) {
   catch (e) {
     // Perhaps they have joined with it already, and tapped the same message again.
     const home = await call('state').catch(() => null);
-    if (home?.chats.length) { toast(e.message); history.replaceState(null, '', '/'); return start(); }
+    if (home?.chats.length) { toast(e.message); history.replaceState(null, '', '/chats'); return start(); }
     return front(h('h1', {}, 'This link does not open a chat'), h('p', {}, e.message));
   }
-  const enter = async (chatId) => { history.replaceState(null, '', '/'); current = chatId; view = 'chat'; await start(); };
+  const enter = async (chatId) => { history.replaceState(null, '', '/chats'); current = chatId; view = 'chat'; await start(); };
   if (invite.member) return enter(invite.chatId);
   const join = async (name) => {
     const out = await call(`invite/${token}`, { name });
@@ -445,7 +445,7 @@ async function start() {
   catch (e) {
     return front(h('h1', {}, e.status === 401 ? 'Open your link' : 'Something is wrong'),
       h('p', {}, e.status === 401 ? 'This browser does not know you. Open the invitation somebody sent you, or your own link.' : e.message),
-      e.status === 401 && h('p', {}, h('a', { href: '/about' }, 'What Twicesaid is, and where to start.')));
+      e.status === 401 && h('p', {}, h('a', { href: '/' }, 'What Twicesaid is, and where to start.')));
   }
   if (!state.me.name) return front(h('h1', {}, 'What should others call you?'), oneField('Your name', 'Your name', 'Continue', async (name) => { await call('me', { name }); await start(); }));
   if (view === 'list' && (state.chats.length === 1 || (state.chats.length && matchMedia('(min-width: 760px)').matches))) { current = state.chats[0].id; view = 'chat'; }
@@ -898,12 +898,12 @@ async function askedIn(key) {
   let found;
   try { found = await call('join/' + key); }
   catch (e) { return front(h('h1', {}, 'This link does not let you in'), h('p', {}, e.message), h('p', {}, h('a', { href: '/' }, 'To the start'))); }
-  if (found.signedIn !== null) return front(h('h1', {}, `This link is for ${found.name}`), h('p', {}, `This browser is signed in as ${found.signedIn}, so the link has not been used.`), h('p', {}, h('a', { href: '/' }, 'Open my chats')));
+  if (found.signedIn !== null) return front(h('h1', {}, `This link is for ${found.name}`), h('p', {}, `This browser is signed in as ${found.signedIn}, so the link has not been used.`), h('p', {}, h('a', { href: '/chats' }, 'Open my chats')));
   const error = h('p', { className: 'error', role: 'alert' });
   const comeIn = async () => {
     ownLink = location.origin + (await call('join/' + key, {})).ownLink;
     try { sessionStorage.setItem('keep', '1'); sessionStorage.setItem('offer-how', '1'); } catch {}
-    history.replaceState(null, '', '/');
+    history.replaceState(null, '', '/chats');
     await start();
   };
   front(h('h1', {}, `Come in, ${found.name}`), h('p', {}, 'You asked for an invitation, and here it is. The link works once.'),

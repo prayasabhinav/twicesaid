@@ -128,12 +128,12 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
 </style>
 <body>
 <header>
-  <a class="word" href="/about" aria-label="Twicesaid, the start page">Twicesaid</a>
+  <a class="word" href="/" aria-label="Twicesaid, the start page">Twicesaid</a>
   <nav aria-label="On this page">
     <a href="#start">Start</a>
     <a href="#sees">Who sees what</a>
     <a href="https://github.com/prayasabhinav/twicesaid" rel="noreferrer">GitHub</a>
-    <a id="mine" class="btn go" href="/" hidden>Open my chats</a>
+    <a id="mine" class="btn go" href="/chats" hidden>Open my chats</a>
   </nav>
 </header>
 <main>
@@ -361,12 +361,8 @@ for (const [n, says] of [['1', 'A link to one chat goes to three people, each wi
 
 // ---------- somebody who is signed in ----------
 
-// A browser keeps the key back when the visit comes from another site's link, so ask from here and go in.
-fetch('/api/state').then((res) => {
-  if (!res.ok) return;
-  $('mine').hidden = false;
-  if (location.pathname === '/' && !location.search) location.replace('/?in');
-}).catch(() => {});
+// A browser keeps the key back when the visit comes from another site's link, so ask from here.
+fetch('/api/state').then((res) => { $('mine').hidden = !res.ok; }).catch(() => {});
 </script>
 </body>
 </html>

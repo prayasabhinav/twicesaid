@@ -29,7 +29,7 @@ const PERSON = ['composer', 'bridge', 'sdk']
 
 type Link = { at: string; key: string }
 const ADDRESS = String.raw`(https:\/\/[\w.:-]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)`
-export const parseAddress = (text: string) => new RegExp(`^${ADDRESS}\\/?$`).exec(text.trim())?.[1] ?? null
+export const parseAddress = (text: string) => new RegExp(`^${ADDRESS}(?:\\/(?:chats\\/?)?)?$`).exec(text.trim())?.[1] ?? null
 // The short code from the chat page: eight letters and figures, with or without the dash.
 const CODE = /^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i
 // An invitation (/i/…) works once and makes the person's own link (/k/…), which signs them in from then on.
