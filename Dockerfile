@@ -1,6 +1,6 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY server.mjs ./
+COPY server.mjs mail.mjs ./
 COPY public ./public
 COPY vendor ./vendor
 COPY images/share.png ./images/

@@ -66,8 +66,8 @@ Starting a chat and copying an invitation to it are done in the same panel.
 - A message from somebody else reaches your Claude only when you press *Send to Claude*.
 - The rest of your Claude Code session is never sent to the chat.
 - Whoever runs the server can read what is stored on it. Messages are not encrypted there.
-- Where the server takes requests for an invitation, the name, the address or number and the line are kept until the request is refused, the link is used, the link runs out after 7 days, or 30 days pass without an answer.
-- There is no analytics. The panel and the page contact only the chat server.
+- Where the server takes requests for an invitation, the name, the address or number and the line are kept until the request is refused, the link is used, the link runs out after 7 days, or 30 days pass without an answer. If the server mails the invitation, a copy with the name and address stays in the sender's mail.
+- There is no analytics. The panel and the page contact only the chat server. The server itself contacts Gmail if its owner has turned mail on, and nothing else.
 
 ## What it does not do
 
@@ -119,6 +119,8 @@ In Docker the first link is printed in the log, so treat that log as private.
 | `CHAT_DB` | the database file | `twicesaid.db` |
 | `CHAT_URL` | the public address, for the first link | the local address |
 | `CHAT_REQUESTS` | set it to `1`, and the start page lets a visitor ask for an invitation, which the first person on the server answers or refuses | everything is by invitation |
+| `CHAT_NOTIFY_TO` | the address told when somebody asks for an invitation | no mail is sent |
+| `CHAT_GMAIL_CLIENT_ID`, `CHAT_GMAIL_CLIENT_SECRET`, `CHAT_GMAIL_REFRESH_TOKEN` | a Google OAuth client and a refresh token with the `gmail.send` scope only. With these, `CHAT_NOTIFY_TO` and `CHAT_URL` all set, the alert goes out, and *Let in and mail the link* sends the link to somebody who left an email address | no mail is sent, and you send each link yourself |
 | `CHAT_PANEL` | where the pages tell people to install the panel from, if you keep your own copy of it | `prayasabhinav/twicesaid` |
 
 ### How much it sends

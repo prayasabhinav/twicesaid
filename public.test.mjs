@@ -19,6 +19,6 @@ test('the plugin, its marketplace and the install line agree on the name', () =>
 test('no placeholder is left, and nothing private is in the folder', () => {
   for (const f of files) {
     assert.doesNotMatch(f, /(^|\/)(data|earlier|shots)\/|BRIEF|my-link|\.local\./i, f);
-    if (isText(f) && f !== 'public.test.mjs') assert.doesNotMatch(f + read(f), /__(NAME|SLUG|OWNER)__|myplaceholder|agent.?chat|my-link\.local|\/Users\/|\/home\//i, f);
+    if (isText(f) && f !== 'public.test.mjs') assert.doesNotMatch(f + read(f).replace('googleapis.com/gmail/v1/users/me/', ''), /__(NAME|SLUG|OWNER)__|myplaceholder|agent.?chat|my-link\.local|\/Users\/|\/home\//i, f);
   }
 });

@@ -1,5 +1,6 @@
 *
 !server.mjs
+!mail.mjs
 !public
 !vendor
 !images/share.png

@@ -636,9 +636,16 @@ const openHow = (order) => { howOrder = order; go('how'); $('panel').querySelect
 
 // Who is asking to join. Shown to the first person on the server only; all they typed is a stranger's words.
 const askingWords = (n) => (!n ? 'Requests to join' : n === 1 ? '1 person is asking to join' : `${n} people are asking to join`);
-const letIn = {};   // the links made while this page has been open: the server cannot show one again
-async function makeLink(r) {
-  await attempt(async () => { letIn[r.id] = location.origin + (await call(`requests/${r.id}/let-in`, {})).path; await refresh(); });
+const letIn = {}, mailed = {};   // the links made while this page has been open: the server cannot show one again
+async function makeLink(r, pressed) {
+  pressed.disabled = true;   // a second press would send a second mail, and end the first link
+  await attempt(async () => {
+    const made = await call(`requests/${r.id}/let-in`, {});
+    letIn[r.id] = location.origin + made.path;
+    mailed[r.id] = made.mailed;
+    await refresh();
+  });
+  pressed.disabled = false;
 }
 function answerTo(r) {
   const words = `Hello ${r.name},\n\nYou asked for an invitation to Twicesaid. This link lets you in, once, within 7 days:\n${letIn[r.id]}\n\n${state.me.name}`;
@@ -646,18 +653,20 @@ function answerTo(r) {
   const email = /^[^\s@,;:<>()"'?&#%\/]+@[^\s@,;:<>()"'?&#%\/]+\.[a-z]{2,}$/i.test(r.contact);
   const href = `mailto:${encodeURIComponent(r.contact).replace('%40', '@')}?subject=${encodeURIComponent('Your invitation to Twicesaid')}&body=${encodeURIComponent(words.replaceAll('\n', '\r\n'))}`;
   const copyIt = button('Copy the message', () => copy(words, () => (copyIt.textContent = 'Copied')), email ? 'small' : 'go small');
-  return [h('div', { className: 'linkbox message' }, words), h('div', { className: 'row' }, email ? h('a', { className: 'btn small write', href }, 'Write the email') : null, copyIt)];
+  if (mailed[r.id]) return [h('p', { role: 'status' }, `The invitation has been mailed to ${r.contact}.`), h('div', { className: 'linkbox message' }, words), h('div', { className: 'row' }, copyIt)];
+  return [mailed[r.id] === false ? h('p', { role: 'alert' }, 'The mail did not go. Send this message yourself.') : null,
+    h('div', { className: 'linkbox message' }, words), h('div', { className: 'row' }, email ? h('a', { className: 'btn small write', href }, 'Write the email') : null, copyIt)];
 }
 function requestsView() {
   return [
     h('div', {}, button('← Back', () => go(state.chats.length ? 'list' : 'start'), 'text')),
     h('h1', {}, 'Asking to join'),
     state.requests?.length
-      ? [h('p', { className: 'small-print' }, 'Letting somebody in makes a link for you to send them, and puts them in none of your chats. No deletes what they wrote.'),
+      ? [h('p', { className: 'small-print' }, 'Letting somebody in makes a link for them, and puts them in none of your chats. Where the button says that it mails the link, it is sent as you press; otherwise you send it yourself. No deletes what they wrote.'),
         state.requests.map((r) => h('div', { className: 'asker' }, h('b', {}, r.name), h('div', {}, r.contact), h('p', {}, r.line),
           r.answered ? h('p', { className: 'small-print' }, `Let in. The link has not been used, and it runs out on ${when(r.expires)}.`) : null,
           r.answered && letIn[r.id] ? answerTo(r) : null,
-          h('div', { className: 'row' }, button(r.answered ? 'Make a new link' : 'Let in', () => makeLink(r), r.answered ? 'small' : 'cross small'),
+          h('div', { className: 'row' }, button(r.answered ? `Make a new link${r.byMail ? ' and mail it' : ''}` : `Let in${r.byMail ? ' and mail the link' : ''}`, (e) => makeLink(r, e.currentTarget), r.answered ? 'small' : 'cross small'),
             button('No', () => act(`requests/${r.id}/no`), 'small'))))]
       : h('p', {}, 'Nobody is waiting.'),
   ];

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isAddress, mailFromSettings } from './mail.mjs';
 
 // 7000 leaves room for our own words round a message inside the 8000 that Claude's apps accept from the chat box.
 const MAX_TEXT = 7000, MAX_WAIT = 50, CODE_MINUTES = 5, BOX_URI = 'ui://twicesaid/box';
@@ -137,7 +138,7 @@ const TOOLS = [
 // mod is where the Claude Code panel is installed from: the public repository, unless a copy of it is kept elsewhere.
 const PANEL = 'prayasabhinav/twicesaid';
 
-export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL, requests = process.env.CHAT_REQUESTS === '1' }) {
+export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL, requests = process.env.CHAT_REQUESTS === '1', mail = mailFromSettings }) {
   mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : PANEL;
   const db = openDb(file);
   const qr = readFileSync(new URL('./vendor/qrcode-generator-2.0.4.js', import.meta.url), 'utf8');
@@ -194,7 +195,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       rev: `${epoch}.${me.id}.${n}`, full: held < 0,
       gone: held < 0 ? [] : db.all('SELECT id FROM gone WHERE person_id = ? AND rev > ?', me.id, held).map((g) => g.id),
       mod,
-      ...(seesRequests && { requests: db.all('SELECT id, name, contact, line, hash IS NOT NULL AS answered, expires FROM request ORDER BY at, rowid') }),
+      ...(seesRequests && { requests: db.all('SELECT id, name, contact, line, hash IS NOT NULL AS answered, expires FROM request ORDER BY at, rowid').map((r) => ({ ...r, byMail: !!mail && isAddress(r.contact) })) }),
       me: { name: me.name, hasConnector: !!me.connector_hash, askedAt: me.asked_at, waiting: !!waiting.get(me.id)?.size, hasBox: !!me.box_hash,
         panelAt: me.panel_at, hasPanelKey: !!db.get("SELECT 1 AS yes FROM also_key WHERE person_id = ? AND kind = 'panel'", me.id) },
       chats: chatsOf(me.id).map((chat) => ({
@@ -377,6 +378,8 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       arrived.push(Date.now());
       db.run('INSERT INTO request (id, name, contact, line, at) VALUES (?, ?, ?, ?, ?)', random(9), name, contact, line, Date.now());
       tell(firstId());
+      // Nobody waits for the alert, and it carries nothing the visitor typed, because that is to be deleted from here.
+      mail?.send(mail.notify, 'Somebody asks to join Twicesaid', `Somebody has asked for an invitation to Twicesaid. Their request is here:\n${mail.url}/chats\n\nIt is deleted if it is not answered within ${REQUEST_DAYS} days.`);
       return send(res, 200, { contact });
     }
 
@@ -469,13 +472,16 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     if (what === 'requests') {
       if (!seesRequests || (verb !== 'let-in' && verb !== 'no')) return send(res, 404, { error: 'Not found.' });
       forget();
-      if (!db.get('SELECT 1 AS yes FROM request WHERE id = ?', id)) return send(res, 404, { error: 'That request is no longer there.' });
+      const asked = db.get('SELECT name, contact FROM request WHERE id = ?', id);
+      if (!asked) return send(res, 404, { error: 'That request is no longer there.' });
       if (verb === 'no') { db.run('DELETE FROM request WHERE id = ?', id); tell(me.id); return send(res, 200, {}); }
       // A new link ends the earlier one. The person is made when it is used.
       const key = random();
       db.run('UPDATE request SET hash = ?, expires = ? WHERE id = ?', hash(key), Date.now() + LINK_DAYS * 86400000, id);
       tell(me.id);
-      return send(res, 200, { path: `/in/${key}` });
+      const mailed = mail && isAddress(asked.contact) ? await mail.send(asked.contact, 'Your invitation to Twicesaid',
+        `Hello ${asked.name},\n\nYou asked for an invitation to Twicesaid. This link lets you in, once, within ${LINK_DAYS} days:\n${mail.url}/in/${key}\n\n${me.name}`) : null;
+      return send(res, 200, { path: `/in/${key}`, mailed });
     }
     if (what === 'connector') {
       const key = random();

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { framed, merge, serve } from './server.mjs';
+import { isAddress, rawMessage } from './mail.mjs';
 
 const file = join(mkdtempSync(join(tmpdir(), 'twicesaid-')), 'test.db');
 let server, at;
@@ -674,9 +675,9 @@ test('25. the start page: the example changes the other screen only on Send, and
 // ---------- asking for an invitation ----------
 
 // A server that takes requests, with its first person named.
-async function open_(t, requests = true) {
+async function open_(t, requests = true, mail = null) {
   const file = join(mkdtempSync(join(tmpdir(), 'twicesaid-ask-')), 'a.db');
-  const run = serve({ file, port: 0, requests });
+  const run = serve({ file, port: 0, requests, mail });
   await new Promise((r) => run.once('listening', r));
   t.after(() => { run.closeAllConnections(); run.close(); });
   const base = `http://127.0.0.1:${run.address().port}`;
@@ -766,6 +767,72 @@ test('28. only the first person, at their own page, sees or answers a request; o
   assert.doesNotMatch((await off.call('')).body, /I need an invitation|id="ask"/);
   assert.match((await call('')).body, /I need an invitation/);
   assert.equal(await off.waiting(), undefined);
+});
+
+test('30. mail: an alert that names nobody, the link to one plain address, and a failure that costs nothing', async (t) => {
+  const sent = [];
+  let works = true;
+  const mail = { notify: 'host@example.org', url: 'https://chat.example.org', send: async (...m) => (sent.push(m), works) };
+  const { call, ask, waiting } = await open_(t, true, mail);
+  const letIn = async (id) => (await call(`api/requests/${id}/let-in`, {}, 'firstkey')).body;
+  await ask('Noor', 'noor@example.org', 'I teach.');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], 'host@example.org');
+  assert.match(sent[0][2], /https:\/\/chat\.example\.org\/chats/);
+  assert.doesNotMatch(sent[0].join(' '), /noor|teach/i);
+  const [one] = await waiting();
+  assert.equal(one.byMail, true);
+  const made = await letIn(one.id);
+  assert.equal(made.mailed, true);
+  assert.equal(sent[1][0], 'noor@example.org');
+  assert.ok(sent[1][2].includes(`https://chat.example.org${made.path}\n`) && sent[1][2].endsWith('Asha'));
+  works = false;
+  const again = await letIn(one.id);
+  assert.equal(again.mailed, false);
+  assert.equal((await call(`api/join/${again.path.slice(4)}`, {})).status, 200, 'the link works though the mail did not go');
+  await ask('Zed', '98250 00000');
+  sent.length = 0;
+  const [phone] = await waiting();
+  assert.equal(phone.byMail, false);
+  assert.equal((await letIn(phone.id)).mailed, null);
+  await call(`api/requests/${phone.id}/no`, {}, 'firstkey');
+  assert.equal(sent.length, 0);
+  for (const bad of ['a@b.org, c@d.org', 'a@b.org\r\nBcc: c@d.org', 'A <a@b.org>', 'a@b', 'a b@c.org', 'a@b.org?cc=c@d.org']) assert.equal(isAddress(bad), false, bad);
+  assert.equal(isAddress('first.last+x@mail.example.co.in'), true);
+  const [head, body] = Buffer.from(rawMessage('a@b.org', 'Your link\r\nBcc: x@y.org', 'हैलो '.repeat(40)), 'base64url').toString().split('\r\n\r\n');
+  assert.equal(head.split('\r\n').length, 5);
+  assert.equal(Buffer.from(body, 'base64').toString(), 'हैलो '.repeat(40));
+});
+
+test('31. a request answered by mail, in the browser', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  let count = 0, works = true;
+  const mail = { notify: 'host@example.org', url: 'https://chat.example.org', send: async (to) => { if (to === mail.notify) return true; count++; await new Promise((r) => setTimeout(r, 300)); return works; } };
+  for (const width of [1280, 390]) {
+    count = 0; works = true;
+    const { base, ask } = await open_(t, true, mail);
+    await ask('Noor', 'noor@example.org', 'I teach a studio class.');
+    const context = await browser.newContext({ viewport: { width, height: 760 } });
+    await context.addCookies([{ name: 'key', value: 'firstkey', url: base }]);
+    const tab = await context.newPage();
+    tab.on('pageerror', (e) => assert.fail(e.message));
+    await tab.goto(`${base}/chats`);
+    await tab.getByRole('button', { name: '1 person is asking to join' }).filter({ visible: true }).first().click();
+    if (process.env.SHOTS) await tab.screenshot({ path: join(process.env.SHOTS, `${width}-mail-1-asking.png`) });
+    await tab.getByRole('button', { name: 'Let in and mail the link' }).dblclick();
+    await tab.getByText('The invitation has been mailed to noor@example.org.').waitFor();
+    assert.equal(count, 1, 'two quick presses send one mail');
+    if (process.env.SHOTS) await tab.screenshot({ path: join(process.env.SHOTS, `${width}-mail-2-sent.png`) });
+    works = false;
+    await tab.getByRole('button', { name: 'Make a new link and mail it' }).click();
+    await tab.getByText('The mail did not go. Send this message yourself.').waitFor();
+    await tab.getByRole('link', { name: 'Write the email' }).waitFor();
+    if (process.env.SHOTS) await tab.screenshot({ path: join(process.env.SHOTS, `${width}-mail-3-failed.png`) });
+  }
 });
 
 test('29. asking in the browser, from the request to the chats, at both widths', async (t) => {
