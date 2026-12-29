@@ -140,7 +140,7 @@ async function sendToClaude($: EngineInterface, chat: Chat, m: Message) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'chat', description: 'Open the chat with other people beside this session', argumentHint: '[address of your chat page]' })
+    await $.command.register({ name: 'chat', description: 'Open the chat with other people beside this session', argumentHint: '[address of your chat page] [its code]' })
     await $.tool.register({
       name: 'write_message',
       description: 'Write a message for one of your owner\'s chats. It is not sent: it waits as a draft until your owner presses Send in the chat pane. Use it only when your owner asks for a reply, and put nothing private in it that they have not asked you to share.',
@@ -155,9 +155,19 @@ export const register: Register = on => {
   })
 
   // Only a session where the person opens the chat reads it.
+  // The chat page's own line carries its code, so there is nothing to type: /chat https://… ABCD-EFGH
   on('command.run', { command: 'chat' }, async ($, e) => {
-    const address = parseAddress(e.args)
-    if (e.args.trim() && !address) return { text: 'That is not the address of a chat page. To join from an invitation or your own link, type /chat alone and paste the link in the panel.' }
+    const [first = '', code = '', ...more] = e.args.trim().split(/\s+/)
+    const address = parseAddress(first)
+    if (first && (!address || more.length || (code && !CODE.test(code)))) return { text: 'That is not the address of a chat page. To join from an invitation or your own link, type /chat alone and paste the link in the panel.' }
+    let problem = ''
+    const held = (await $.store.get('link')) as Link | undefined
+    if (address && code && (!held || held.at === address)) {   // never signs the person out of another server
+      try {
+        const { key } = await call($, 'panel-pair', { code }, { at: address, key: '' })
+        await connect($, { at: address, key })
+      } catch (error) { problem = ` ${(error as Error).message}` }
+    }
     if (address) await $.store.set('server', address)
     await update($, view, v => ({ ...v, isOn: true }))
     await refresh($)
@@ -165,7 +175,7 @@ export const register: Register = on => {
     toNewest($)
     const link = (await $.store.get('link')) as Link | undefined
     if (address && link && link.at !== address) return { text: `The chat is open. It is signed in to ${link.at}, so sign out there before you use ${address}.` }
-    return { text: 'The chat is open beside this session.' }
+    return { text: `The chat is open beside this session.${problem}` }
   })
 
   on('turn.start', async ($, e, next) => {

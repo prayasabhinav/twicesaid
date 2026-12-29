@@ -6,7 +6,7 @@ It needs a chat server that you or somebody you know is running. The [server and
 
 ## Install
 
-At the prompt of a Claude Code session in a terminal, type `/plugin install twicesaid --marketplace prayasabhinav/twicesaid` and say yes to what it asks. Then type `/chat` and paste an invitation or your own link into the panel. If you have the chat page open in a browser, type `/chat` followed by its address, and then the code the page shows you.
+At the prompt of a Claude Code session in a terminal, type `/plugin install twicesaid --marketplace prayasabhinav/twicesaid` and say yes to what it asks. Then type `/chat` and paste an invitation or your own link into the panel. If you have the chat page open in a browser, press *Use my AI* there, then *Claude Code*, and paste the line it gives you.
 
 ## What it does
 

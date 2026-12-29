@@ -443,10 +443,11 @@ test('20. no screen says Claude except where a person has picked a Claude app, a
     await press('Leave this chat');
     await look('leaving');
     await press('← Back to the chat');
-    await press('Connect my AI');
+    await press('Use my AI');
     // The chooser names the apps; outside it nothing does, until an app is picked.
-    const outside = () => tab.evaluate(() => { const copy = document.querySelector('#panel').cloneNode(true); copy.querySelector('.choices').remove(); return copy.textContent; });
+    const outside = () => tab.evaluate(() => { const copy = document.querySelector('#panel').cloneNode(true); copy.querySelectorAll('.choices').forEach((one) => one.remove()); return copy.textContent; });
     assert.doesNotMatch(await outside(), /Claude/);
+    await tab.getByText('Other ways, with more to set up').click();
     for (const way of ['Any AI, by copy and paste', 'Another app that takes a connector address']) {
       await press(way);
       assert.doesNotMatch(await outside(), /Claude/, way);

@@ -37,7 +37,7 @@ async function start($: any, on: any, link0 = LINK, args = '', later?: object) {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'chat', args })
   const ui = await $.ui.mount(PANE)
-  await ui.input({ key: 'link', text: link0, kind: 'submit' })
+  if (link0) await ui.input({ key: 'link', text: link0, kind: 'submit' })
   return { asked, submitted, copied, ui }
 }
 
@@ -93,6 +93,12 @@ test('a short code from the page signs the panel in, on the address typed after 
   const { asked, ui } = await start($, on, 'ABCD-EFGH', 'http://127.0.0.1:8811')
   expect(asked.find(a => a.path === 'panel-pair')?.body).toEqual({ code: 'ABCD-EFGH' })
   expect(asked.at(-1)?.cookie).toBe('key=fromcode')
+  expect((await ui.find({ type: 'Text', text: /Kabir on/ }))?.text).toBe('Kabir on 127.0.0.1:8811')
+})
+
+test('the address and code in one line sign the panel in, with nothing to type', async ($, on) => {
+  const { asked, ui } = await start($, on, '', 'http://127.0.0.1:8811 ABCD-EFGH')
+  expect(asked[0]).toEqual({ path: 'panel-pair', body: { code: 'ABCD-EFGH' }, cookie: 'key=' })
   expect((await ui.find({ type: 'Text', text: /Kabir on/ }))?.text).toBe('Kabir on 127.0.0.1:8811')
 })
 

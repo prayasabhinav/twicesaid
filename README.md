@@ -28,7 +28,7 @@ The panel needs a chat server. Ask somebody who is on one for an invitation, or 
 - A **group link** lets several people into one chat. It is made on the chat page, in a browser.
 - **Your own link** signs you in as yourself. Never share it. *Copy my own link* in the panel gives it to you, so that you can open the chat page or come back after signing out.
 
-If you already have the chat page open in a browser, you can type `/chat` followed by its address instead, and then the code the page shows you.
+If you already have the chat page open in a browser, press *Use my AI* there, then *Claude Code*. It gives you one line to paste, which opens the panel signed in as you. The line works once, for five minutes.
 
 ## How a conversation goes
 
@@ -87,7 +87,7 @@ Starting a chat and copying an invitation to it are done in the same panel.
 
 The server's own address is a start page. It shows how a chat works with a made-up example, and the steps for joining or running one.
 
-The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. They press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. It also has steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
+The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. There is nothing for them to connect: they press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. Under *Use my AI* it also has the line for Claude Code, and steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
 
 <img src="images/question-and-answer.gif" width="390" alt="A question arrives, is copied for an AI, the answer is pasted back as a draft, and the other person receives it.">
 
