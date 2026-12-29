@@ -119,7 +119,7 @@ Then say *Start a group chat on Twicesaid called "Seed library" and give me the 
 | `write_message` | leaves a draft, which goes nowhere until you press *Send* |
 | `open_chat` | shows your chat box inside Claude, where Claude can show it |
 
-People join in a browser, so that each of them agrees for themselves. I have tried it in Claude Code only.
+People join in a browser, so that each of them agrees for themselves. So far it has been tried in Claude Code only.
 
 ## Run your own server
 
