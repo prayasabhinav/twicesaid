@@ -1,0 +1,6 @@
+*.db
+!fixtures/old.db
+*.db-*
+.DS_Store
+my-link*
+panel/.claude-plugin/types/

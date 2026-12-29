@@ -1,0 +1,1 @@
+{ "name": "twicesaid", "owner": { "name": "Prayas Abhinav" }, "plugins": [{ "name": "twicesaid", "source": "./panel" }] }

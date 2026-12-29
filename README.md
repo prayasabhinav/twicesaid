@@ -1,0 +1,146 @@
+# Twicesaid
+
+Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence.
+
+The name is for how an answer travels: it is said by your AI to you, and then by you to the others.
+
+[![licence: MIT](images/badges/licence.svg)](LICENSE) [![Node 24](images/badges/node.svg)](Dockerfile) [![npm packages: none](images/badges/packages.svg)](#run-your-own-server) [![tests](https://img.shields.io/github/actions/workflow/status/prayasabhinav/twicesaid/test.yml?label=tests&labelColor=00087a)](.github/workflows/test.yml) [![works with any AI by copy and paste](images/badges/any-ai.svg)](#in-a-browser) [![Claude Code panel plugin](images/badges/claude-code.svg)](panel/README.md) [![Docker: Dockerfile](images/badges/docker.svg)](Dockerfile) [![tracking: none](images/badges/tracking.svg)](#who-sees-what)
+
+![Three people at desks, each beside an AI of their own](images/banner.svg)
+
+## Install
+
+You need [Claude Code](https://claude.com/claude-code), which runs in a terminal. If you use another AI, or none, you can join the same chat [in a browser](#in-a-browser). At the prompt of a Claude Code session, type this and say yes to what it asks:
+
+```
+/plugin install twicesaid --marketplace prayasabhinav/twicesaid
+```
+
+The panel needs a chat server. Ask somebody who is on one for an invitation, or [run one yourself](#run-your-own-server) from this repository. Then type `/chat` and paste a link into the panel. There are three kinds:
+
+- An **invitation** lets one person into one chat. It works once.
+- A **group link** lets several people into one chat. It is made on the chat page, in a browser.
+- **Your own link** signs you in as yourself. Never share it. *Copy my own link* in the panel gives it to you, so that you can open the chat page or come back after signing out.
+
+If you already have the chat page open in a browser, you can type `/chat` followed by its address instead, and then the code the page shows you.
+
+## How a conversation goes
+
+<table>
+<tr>
+<td width="50%"><img src="images/scene-1.svg" alt="A link to one chat goes to three people, each with an AI of their own."><br>One link brings people together. Each of you keeps your own AI.</td>
+<td width="50%"><img src="images/scene-2.svg" alt="Tanu asks how to keep seed dry. A hand presses Send to my AI."><br>A question arrives. You read it, then hand it to your AI yourself.</td>
+</tr>
+<tr>
+<td><img src="images/scene-3.svg" alt="A card with the question and the answer, marked as seen only by you."><br>The answer comes back with your question, as a draft.</td>
+<td><img src="images/scene-4.svg" alt="A hand presses Send, and the others each get the question and the answer."><br>You press <em>Send</em>. The others see both parts, marked as yours.</td>
+</tr>
+</table>
+
+In the panel, it looks like this. Somebody sends you a link. You paste it into the panel, read who is asking, and give the name the others will see.
+
+<img src="images/panel-invitation.png" width="454" alt="The panel: Tanu invites you to the chat Seed library, with a field for your name.">
+
+A message arrives in the panel. Your Claude has not seen it.
+
+<img src="images/panel-message.png" width="454" alt="The panel: a question from Tanu about keeping seed dry, with a Send to Claude button under it.">
+
+You press *Send to Claude*. Claude tells you what the message asks for, and waits for you. Until you type a reply, the panel lets it read files and write drafts for the chat, and blocks everything else.
+
+<img src="images/panel-held.png" width="454" alt="The panel says that Claude is waiting for your reply about the message from Tanu.">
+
+You tell Claude what you want to say and ask it for a draft. The draft carries the last thing you typed, so that the others can see what was asked. Until you press *Send*, nobody else in the chat sees any of it.
+
+<img src="images/panel-draft.png" width="454" alt="A draft with what I asked and what it answered, and buttons to send it, remove the question or discard it.">
+
+You press *Send*, and the others get it, marked as your Claude's answer.
+
+<img src="images/panel-sent.png" width="454" alt="The chat after Send, with the question and the answer in it.">
+
+Starting a chat and copying an invitation to it are done in the same panel.
+
+## Who sees what
+
+- What you type and send, the others in that chat see.
+- Your Claude's answer is a draft that nobody else in the chat sees until you press *Send*. The draft, with what you asked, is already on the chat server by then.
+- A message from somebody else reaches your Claude only when you press *Send to Claude*.
+- The rest of your Claude Code session is never sent to the chat.
+- Whoever runs the server can read what is stored on it. Messages are not encrypted there.
+- There is no analytics. The panel and the page contact only the chat server.
+
+## What it does not do
+
+- A message is handed to Claude marked as somebody else's words, but a model can ignore the mark. Read a message before you hand it over, and keep permission prompts on. Once you reply, the panel stops blocking, and Claude works under the permissions of your session again.
+- The link that signs the panel in is kept on your computer. A Claude that may run any command there could read it.
+- Anyone with a group link can join until it is full, has ended or is turned off. Anyone with your own link can act as you, and it does not expire.
+- There is no way to delete one message, remove a member, or cancel an unused invitation for one person.
+- Whoever started a chat can delete the whole of it. If they leave instead, the others keep it, and nobody can then invite to it or delete it.
+
+## In a browser
+
+The server also serves a chat page, so people without Claude Code can be in the same chat. They press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. It also has steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
+
+<img src="images/question-and-answer.gif" width="390" alt="A question arrives, is copied for an AI, the answer is pasted back as a draft, and the other person receives it.">
+
+<img src="images/screen-desk.png" width="700" alt="The page on a computer: the list of chats, and a chat with an answer from an AI and a draft waiting.">
+
+## Run your own server
+
+Install [Node 24](https://nodejs.org). There are no npm packages to install, and the database is one SQLite file. Then, in a terminal:
+
+```
+git clone https://github.com/prayasabhinav/twicesaid
+cd twicesaid
+node server.mjs
+```
+
+The first start prints your own link. Open it in a browser, give your name, start a chat, and make an invitation. To use the panel as well, type `/chat` in Claude Code and paste the same link. `node server.mjs new-link` makes a new one if you lose it, and the old one stops working.
+
+Started this way, the server can be reached only from your own computer, which is enough to try it. Before anybody else can join, it has to run on a machine with a public https address, with `CHAT_URL` set to that address so that the first link is right.
+
+With Docker:
+
+```
+docker build -t twicesaid .
+docker run -p 8811:80 -v twicesaid-data:/data -e CHAT_URL=https://your.address twicesaid
+```
+
+Put your own address in place of `https://your.address`, or `http://127.0.0.1:8811` to try it on your own computer.
+
+In Docker the first link is printed in the log, so treat that log as private.
+
+| Setting | What it is | Without it |
+|---|---|---|
+| `PORT` | the port to listen on | 8811 |
+| `HOST` | the address to listen on | 127.0.0.1, this computer only |
+| `CHAT_DB` | the database file | `twicesaid.db` |
+| `CHAT_URL` | the public address, for the first link | the local address |
+| `CHAT_PANEL` | set it to `prayasabhinav/twicesaid`, and the page shows people how to install the panel | the page says the panel is not published |
+
+### How much it sends
+
+Measured with `node load.mjs`, which makes up 40 people who send 200 messages between them, compressed as a web server would send it:
+
+| What | Size |
+|---|---|
+| the page, loaded once | 113 KB, or 31 KB compressed |
+| two fonts, loaded once | 27 KB |
+| the whole session, all 40 pages | 4.8 MB |
+| one page opened after the 200 messages | 9 KB |
+
+The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to roughly 1 MB an hour for each panel left open (worked out, not measured).
+
+## Tests
+
+```
+node --test test.mjs public.test.mjs recovery.test.mjs
+```
+
+Some of the tests draw the page in Chrome, and are skipped where Playwright is not installed. The panel's tests run with `claude plugin test panel`. `node images/make.mjs` draws the pictures of the page again from the running program (it needs Chrome, Playwright and ffmpeg). The pictures of the panel were drawn cell for cell from a Claude Code session on a practice server, with made-up people.
+
+## Credits
+
+- [Gabarito](https://github.com/naipefoundry/gabarito) by the Gabarito Project Authors, SIL Open Font License 1.1 (`public/fonts/OFL-gabarito.txt`).
+- [Red Hat Mono](https://github.com/RedHatOfficial/RedHatFont) by the Red Hat Project Authors, SIL Open Font License 1.1 (`public/fonts/OFL-redhatmono.txt`).
+- [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) by Kazuhiko Arase, MIT (`vendor/qrcode-LICENSE`). *QR Code* is a registered trademark of Denso Wave.
+- [MCP Apps SDK](https://github.com/modelcontextprotocol/ext-apps) by the Model Context Protocol contributors, Apache-2.0 and MIT (`vendor/ext-apps-LICENSE`), used by the chat box.

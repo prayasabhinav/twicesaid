@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light">
+<title>Twicesaid</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='9' cy='9' r='7' fill='%2300087a'/%3E%3Cpath d='M9 16v8h5' fill='none' stroke='%2300087a' stroke-width='2.5' stroke-dasharray='3 2'/%3E%3Crect x='14' y='18' width='16' height='12' rx='3' fill='%23fff899' stroke='%2300087a' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: 'Gabarito'; src: url(/fonts/gabarito.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Red Hat Mono'; src: url(/fonts/redhatmono.woff2) format('woff2'); font-weight: 400 600; font-display: swap; }
+/* navy is the ordinary "go"; salmon marks a person letting something across to or from an AI; butter is an AI's words */
+:root { --navy: #00087a; --salmon: #ffad99; --butter: #fff899; --ink: #15151c; --soft: #5b5b66; --rule: #e4e2dc; --paper: #fbfaf6; --white: #ffffff;
+  --ai: color-mix(in srgb, var(--butter) 38%, var(--white)); --ui: 'Gabarito', system-ui, sans-serif; --mono: 'Red Hat Mono', monospace; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { font: 17px/1.45 var(--ui); color: var(--ink); background: var(--paper); height: 100dvh; }
+h1, h2, p, ol, ul { margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+button, a.btn { color: var(--ink); cursor: pointer; min-height: 44px; border: 1.5px solid var(--rule); background: var(--white); border-radius: 10px; padding: 8px 16px; font-weight: 600; font-size: 15px; line-height: 1.2; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button:hover, a.btn:hover { border-color: var(--ink); }
+button.go { background: var(--navy); border-color: var(--navy); color: var(--white); }
+button.cross { background: var(--salmon); border-color: var(--salmon); }
+button.text { border: 0; background: none; color: var(--navy); padding: 8px 4px; text-decoration: underline; text-underline-offset: 3px; }
+button.small, a.btn.small { min-height: 36px; font-size: 14px; padding: 6px 12px; }
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+input, textarea { border: 1.5px solid var(--soft); border-radius: 10px; padding: 10px 14px; background: var(--white); width: 100%; min-width: 0; font-size: 17px; }
+.small-print { font-size: 14px; color: var(--soft); }
+.error { color: var(--ink); background: var(--salmon); border-radius: 8px; padding: 6px 10px; }
+.error:empty { display: none; }
+
+/* pages before the chats */
+#front { min-height: 100%; display: flex; justify-content: center; align-items: flex-start; padding: clamp(28px, 12vh, 140px) 22px 32px; }
+.column { width: 100%; max-width: 430px; display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
+.column h1 { font-size: 30px; line-height: 1.12; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.column h2 { font-size: 19px; margin-top: 10px; }
+form.stack { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+ol.steps { padding-left: 1.3em; display: flex; flex-direction: column; gap: 14px; }
+ol.steps li > * + * { margin-top: 8px; }
+
+/* the chats */
+#app { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
+#rail { display: flex; flex-direction: column; min-height: 0; border-right: 1.5px solid var(--rule); }
+#rail header { display: flex; justify-content: space-between; align-items: center; padding: calc(14px + env(safe-area-inset-top)) 16px 12px; }
+.word { font-weight: 700; font-size: 20px; color: var(--navy); }
+#list { flex: 1; overflow-y: auto; }
+#list button { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 14px 16px; background: none; font-weight: 400; }
+#list button[aria-current="true"] { background: var(--white); box-shadow: inset 4px 0 0 var(--navy); }
+#list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list span { color: var(--soft); }
+#list em { font-style: normal; font-weight: 600; font-size: 13px; background: var(--salmon); border-radius: 6px; padding: 1px 8px; display: inline-block; margin-top: 4px; }
+#rail footer { border-top: 1.5px solid var(--rule); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; }
+#main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--white); }
+#panel { flex: 1; overflow-y: auto; padding: clamp(18px, 6vh, 72px) 22px calc(32px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: flex-start; }
+#chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#top { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) clamp(10px, 3vw, 28px) 8px; border-bottom: 1.5px solid var(--rule); }
+#title { flex: 1; min-width: 0; display: block; text-align: left; border: 0; background: none; padding: 2px 4px; }
+#title b, #title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#title b { font-size: 19px; }
+#title span { font-weight: 400; font-size: 13px; color: var(--soft); }
+#back { display: none; }
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px clamp(14px, 4vw, 32px); border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
+.strip button { min-height: 36px; white-space: nowrap; font-size: 14px; }
+#stopped { background: var(--salmon); color: var(--ink); font-weight: 600; padding-block: 8px; }
+#messages { flex: 1; overflow-y: auto; padding: 18px clamp(14px, 4vw, 32px); display: flex; flex-direction: column; gap: 18px; }
+#messages > * { width: 100%; max-width: 680px; margin-inline: auto; }
+#messages > :first-child { margin-top: auto; }
+#messages > p { text-align: center; color: var(--soft); }
+
+/* one entry: the owner's initial in the margin, their words beside it. An AI's words hang from that initial on a dashed thread. */
+.msg { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; }
+.msg.fresh { animation: in .2s ease-out; }
+@keyframes in { from { opacity: 0; translate: 0 6px; } }
+@media (prefers-reduced-motion: reduce) { .msg.fresh { animation: none; } }
+.face { grid-row: 1 / span 4; width: 32px; height: 32px; border-radius: 50%; background: var(--rule); display: grid; place-items: center; font-weight: 700; font-size: 15px; position: relative; }
+.mine .face { background: var(--navy); color: var(--white); }
+.who { font-size: 14px; color: var(--soft); }
+.who b { color: var(--ink); }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; grid-column: 2; }
+.ai .face::after { content: ''; position: absolute; top: 34px; left: 50%; width: 14px; height: 18px; border-left: 2px dashed var(--navy); border-bottom: 2px dashed var(--navy); border-bottom-left-radius: 8px; }
+.ai .card { grid-column: 2; margin-top: 6px; background: var(--ai); border: 1.5px solid var(--navy); border-radius: 4px 14px 14px 14px; padding: 10px 14px; }
+.ai .label { font: 600 13px/1.3 var(--mono); color: var(--navy); margin-bottom: 6px; }
+.ai .card .text { font: 15px/1.55 var(--mono); }
+.ai.draft .card { border-style: dashed; background: var(--white); }
+.turn + .turn { border-top: 1px dashed var(--navy); margin-top: 10px; padding-top: 10px; }
+.part { font: 600 12px/1.3 var(--ui); color: var(--soft); margin: 2px 0; }
+.asked { border-left: 3px solid var(--salmon); padding-left: 10px; margin-bottom: 8px; font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice { text-align: center; font-size: 14px; color: var(--soft); }
+.check { display: flex; gap: 10px; align-items: flex-start; }
+.check input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--navy); }
+/* while an answer is being pasted, the form has the room the messages had */
+#chat.pasting #messages { display: none; }
+#chat.pasting #paste { flex: 1; min-height: 0; overflow-y: auto; }
+#chat.pasting #composer { display: none; }
+#turns { display: flex; flex-direction: column; gap: 8px; }
+.acts, .missed { grid-column: 2; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 14px; color: var(--soft); }
+.missed { font-size: 14px; font-weight: 600; margin-top: 4px; }
+
+#paste { border-top: 1.5px solid var(--navy); background: var(--ai); padding: 12px clamp(14px, 4vw, 32px); display: flex; flex-direction: column; gap: 8px; }
+#paste textarea { font: 15px/1.5 var(--mono); max-height: 30dvh; }
+#paste .turn { display: flex; flex-direction: column; gap: 8px; }
+#keep, #offer { flex-wrap: wrap; row-gap: 0; padding-block: 6px; }
+#keep > span:first-child, #offer > span:first-child { flex: 1 1 100%; }
+#composer { border-top: 1.5px solid var(--rule); padding: 8px clamp(10px, 3vw, 28px) calc(6px + env(safe-area-inset-bottom)); }
+#composer > * { max-width: 680px; margin-inline: auto; }
+#write { display: flex; gap: 8px; align-items: flex-end; }
+#box { resize: none; max-height: 35dvh; field-sizing: content; }
+#answer { min-height: 36px; font-size: 14px; }
+
+.linkbox { font: 14px/1.45 var(--mono); overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; user-select: all; }
+.code { font: 600 34px/1.2 var(--mono); letter-spacing: .06em; user-select: all; }
+.qr { align-self: center; width: min(230px, 70vw); padding: 0; border: 0; background: var(--white); }
+.qr svg { width: 100%; height: auto; display: block; }
+.choices { display: grid; gap: 8px; }
+.choices button { justify-content: flex-start; text-align: left; }
+.choices button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: var(--white); }
+.choices.two { grid-template-columns: 1fr 1fr; }
+.choices.two button { justify-content: center; text-align: center; }
+.people { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.people li { border: 1px solid var(--rule); border-radius: 20px; padding: 3px 12px; }
+details { border-top: 1.5px solid var(--rule); padding-top: 4px; }
+details > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+details > * + * { margin-top: 10px; }
+/* the drawn introduction */
+.how { display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
+.how .line { font-weight: 600; min-height: 2.9em; text-align: center; }
+.how .row { justify-content: space-between; }
+.how .count { font-size: 14px; color: var(--soft); }
+.pic { display: block; width: 100%; height: auto; font: 13.5px var(--ui); fill: var(--ink); user-select: none; }
+.pic .other circle, .pic .other path { fill: var(--rule); stroke: var(--ink); stroke-width: 1.5; }
+.pic .you circle, .pic .you path { fill: var(--navy); }
+.pic text.name, .pic .press text, .pic .ai-mark text, .pic .chip-text, .pic .tag-text { text-anchor: middle; }
+.pic text.name { font-weight: 700; }
+.pic text.small { font-size: 12px; fill: var(--soft); }
+.pic text.mono { font: 13px var(--mono); }
+.pic .desk { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; fill: none; }
+.pic .ai-mark path { fill: var(--butter); stroke: var(--navy); stroke-width: 1.5; }
+.pic .ai-mark text { font: 600 13px var(--mono); fill: var(--navy); }
+.pic .thread, .pic .only { fill: none; stroke: var(--navy); stroke-width: 2; stroke-dasharray: 4 4; }
+.pic .go, .pic .tip-of, .pic .ink-line { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+.pic .salmon-line { stroke: var(--salmon); stroke-width: 4; }
+.pic .chip, .pic .said, .pic .mini { fill: var(--white); stroke: var(--ink); stroke-width: 1.5; }
+.pic .chip { fill: var(--salmon); stroke: none; }
+.pic .chip-text { font-weight: 700; font-size: 15px; }
+.pic .card { fill: var(--ai); stroke: var(--navy); stroke-width: 1.5; }
+.pic .tag { fill: var(--navy); }
+.pic .tag-text { fill: var(--white); font-weight: 600; font-size: 12.5px; }
+.pic .press rect { fill: var(--salmon); }
+.pic .press text { font-weight: 700; }
+.pic .arm { fill: none; stroke: var(--navy); stroke-width: 9; stroke-linecap: round; }
+.pic .hand { fill: var(--white); stroke: var(--navy); stroke-width: 2; }
+.pic g[data-s] { transition: opacity .3s; }
+.pic g.off { opacity: 0; }
+.pic .others { opacity: 1; }
+.pic[data-scene="3"] .others { opacity: .25; }
+.pic.moved .answers-press:not(.off) { animation: answer .4s ease-out; }
+@keyframes answer { from { translate: 0 10px; } }
+@media (prefers-reduced-motion: reduce) { .pic g[data-s] { transition: none; } .pic.moved .answers-press:not(.off) { animation: none; } }
+.beside { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px; width: 100%; }
+.beside > .column { flex: 0 1 400px; }
+.tip { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 8px; border: 1.5px solid var(--navy); border-radius: 10px; padding: 6px 10px; font-size: 14px; background: var(--white); }
+.tip button { min-height: 32px; }
+.ai .label::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: var(--butter); border: 1.5px solid var(--navy); border-radius: 0 4px 4px 4px; }
+dialog { border: 0; border-radius: 16px; padding: 20px; width: min(92vw, 80vh, 640px); text-align: center; }
+dialog::backdrop { background: rgb(21 21 28 / .6); }
+dialog .qr { width: 100%; }
+#toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); translate: -50% 0; background: var(--ink); color: var(--white); padding: 10px 16px; border-radius: 10px; font-size: 15px; width: max-content; max-width: calc(100vw - 32px); z-index: 5; }
+
+@media (max-width: 759px) {
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #rail { border-right: 0; }
+  #app.on-main #rail, #app:not(.on-main) #main { display: none; }
+  #back { display: inline-flex; }
+}
+</style>
+<body>
+<div id="front" hidden></div>
+<div id="app" hidden>
+  <nav id="rail" aria-label="Your chats">
+    <header><span class="word">Twicesaid</span><button id="new" class="go small">New chat</button></header>
+    <div id="list"></div>
+    <footer><button id="connect">Connect my AI</button><button id="how" class="text">How it works</button></footer>
+  </nav>
+  <main id="main">
+    <div id="panel"></div>
+    <section id="chat">
+      <header id="top">
+        <button id="back" class="small" aria-label="Back to your chats">&larr;</button>
+        <button id="title"><b></b><span></span></button>
+        <button id="invite" class="small">Invite</button>
+        <button id="more" class="small">More</button>
+      </header>
+      <div id="offer" class="strip"><span>See how you and your AI work here, in three pictures.</span><span class="row"><button id="offer-show" class="small">Show me</button><button id="offer-skip" class="text">Skip</button></span></div>
+      <div id="keep" class="strip"><span>To get back in later, send yourself your link.</span><span class="row"><button id="keep-send" class="small">Send it to myself</button><button id="keep-no" class="text">Not now</button></span></div>
+      <div class="strip"><span id="ai-state"></span><button id="ai-connect" class="text"></button></div>
+      <div id="stopped" class="strip">You have stopped messages here. Nothing from the others reaches you.</div>
+      <div id="messages" aria-live="polite"></div>
+      <form id="paste" hidden>
+        <div class="small-print" id="paste-say"></div>
+        <div id="turns"></div>
+        <div class="row"><button class="cross">Make it a draft</button><button type="button" id="paste-more" class="small">Add the next question</button><button type="button" id="paste-no" class="text">Cancel</button></div>
+      </form>
+      <div id="composer">
+        <form id="write"><textarea id="box" rows="1" maxlength="7000" placeholder="Write a message" aria-label="Message"></textarea><button class="go">Send</button></form>
+        <div><button type="button" id="answer" class="text">Paste my AI’s answer</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+<template id="picture"><svg class="pic" viewBox="0 0 340 344" role="img">
+  <g class="others" data-s="1234"><g class="other"><circle cx="52" cy="24" r="12"/><path d="M31 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="77">Tanu</text></g><g class="other"><circle cx="264" cy="24" r="12"/><path d="M243 58c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="264" y="77">Ravi</text></g>
+    <path class="thread" d="M73 56h16"/><g class="ai-mark "><path d="M90 40h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="104" y="59">AI</text></g><path class="thread" d="M285 56h12"/><g class="ai-mark "><path d="M298 40h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="312" y="59">AI</text></g><path class="desk" d="M20 60H126"/><path class="desk" d="M232 60H330"/></g>
+  <g data-s="1234"><g class="you"><circle cx="52" cy="272" r="12"/><path d="M31 306c0-13 9-19 21-19s21 6 21 19z"/><text class="name" x="52" y="325">You</text></g><path class="thread" d="M73 304h198"/><g class="ai-mark "><path d="M272 288h22a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-16a6 6 0 0 1-6-6z"/><text x="286" y="307">AI</text></g><path class="desk" d="M20 308H320"/></g>
+
+  <g data-s="1" class="answers-press">
+    <rect class="chip" x="96" y="150" width="148" height="40" rx="20"/><text class="chip-text" x="170" y="175">a link to one chat</text>
+    <path class="go" d="M128 148L78 90M212 148L262 90M112 192L66 254"/><path class="tip-of" d="M78 90l1 13M78 90l12 5M262 90l-12 5M262 90l-1 13M66 254l2-13M66 254l13-3"/>
+  </g>
+
+  <g data-s="2" class="answers-press">
+    <rect class="said" x="62" y="104" width="216" height="62" rx="12"/><text class="small" x="76" y="124">Tanu asks</text><text x="76" y="148">How do we keep seed dry?</text>
+    <path class="go" d="M50 86L66 101"/><path class="tip-of" d="M66 101l-10-2M66 101l-1-10"/>
+    <g class="press "><rect x="104" y="182" width="132" height="30" rx="8"/><text x="170.0" y="202">Send to my AI</text></g>
+    <path class="arm" d="M66 288C100 286 122 262 150 236"/><path class="hand" transform="translate(150 204)" d="M10 2c1.700 0 3 1.300 3 3v9l7 1.500c2 .500 3.300 2.300 3 4.300l-1.200 7.200c-.300 2-2 3-4 3h-7c-1.300 0-2.400-.600-3.200-1.600L2 21c-1-1.400-.700-3 .500-3.800 1.200-.800 2.700-.600 3.700.400L7 19V5c0-1.700 1.300-3 3-3z"/>
+    <path class="go" d="M240 198C286 206 292 244 288 276"/><path class="tip-of" d="M288 280l-7-10M288 280l5-11"/>
+  </g>
+
+  <g data-s="34" class="the-card">
+    <rect class="card" x="56" y="104" width="228" height="134" rx="12"/>
+    <text class="small" x="70" y="126">What I asked my AI</text><path class="salmon-line" d="M72 133v20"/><text x="80" y="148">Tanu asks: keep seed dry?</text>
+    <text class="small" x="70" y="176">What it answered</text><text class="mono" x="70" y="197">Dry it in shade, then</text><text class="mono" x="70" y="216">keep it in a tin.</text>
+  </g>
+  <g data-s="3" class="answers-press">
+    <rect class="only" x="44" y="92" width="252" height="158" rx="18"/><rect class="tag" x="112" y="80" width="116" height="24" rx="12"/><text class="tag-text" x="170" y="97">only you see it</text>
+    <path class="go" d="M284 282C312 262 310 232 294 216"/><path class="tip-of" d="M294 216l2 13M294 216l13 3"/>
+  </g>
+  <g data-s="4" class="answers-press">
+    <path class="go" d="M150 101L148 82M202 101L204 82"/><path class="tip-of" d="M148 82l-5 9M148 82l7 8M204 82l-7 8M204 82l5 9"/>
+    <g transform="translate(122 44)"><rect class="mini" width="52" height="34" rx="6"/><path class="salmon-line" d="M7 7v9"/><path class="ink-line" d="M12 9h32M12 14h22M7 23h38M7 28h28"/></g><g transform="translate(176 44)"><rect class="mini" width="52" height="34" rx="6"/><path class="salmon-line" d="M7 7v9"/><path class="ink-line" d="M12 9h32M12 14h22M7 23h38M7 28h28"/></g>
+        <g class="press "><rect x="150" y="248" width="74" height="30" rx="8"/><text x="187.0" y="266">Send</text></g>
+    <path class="arm" d="M68 294C110 306 160 302 194 292"/><path class="hand" transform="translate(199 264)" d="M10 2c1.700 0 3 1.300 3 3v9l7 1.500c2 .500 3.300 2.300 3 4.300l-1.200 7.200c-.300 2-2 3-4 3h-7c-1.300 0-2.400-.600-3.200-1.600L2 21c-1-1.400-.700-3 .500-3.800 1.200-.800 2.700-.600 3.700.400L7 19V5c0-1.700 1.300-3 3-3z"/>
+  </g>
+</svg></template>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+/*QR*/
+/*SHARED*/
+const $ = (id) => document.getElementById(id);
+// Everything that comes from a person is put on the page as text, never as markup.
+function h(tag, props, ...kids) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== false && k !== undefined && k !== ''));
+  return el;
+}
+const button = (label, onclick, className = '') => h('button', { type: 'button', className, onclick }, label);
+// A browser may refuse storage; then these are simply forgotten.
+const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+
+let state = null, view = 'list', current = null, shown = '', toastTimer;
+// What this page has made and the server cannot show again.
+const single = {}, typed = {}, seen = new Set(), copied = new Set();
+let groupMax = 40, wantGroup = false, address = null, boxCode = null, panelCode = null, ownLink = null, leaving = false, deleting = null;
+let which = recall('which-ai');
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($('toast').hidden = true), 5000);
+}
+async function call(path, data) {
+  const res = await fetch('/api/' + path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {})
+    .catch(() => { throw new Error('The server cannot be reached.'); });
+  const out = await res.json();
+  if (!res.ok) throw Object.assign(new Error(out.error), { status: res.status });
+  return out;
+}
+const attempt = (work) => work().catch((e) => toast(e.message));
+const act = (path, data = {}) => attempt(() => call(path, data).then(refresh));
+
+function copy(text, done) {
+  const byHand = () => {
+    const area = h('textarea', { readOnly: true, rows: 8, value: text, ariaLabel: 'Text to copy' });
+    dialog(h('p', {}, 'This browser will not copy for you. Select the text and copy it.'), area);
+    area.select();
+  };
+  navigator.clipboard ? navigator.clipboard.writeText(text).then(done, byHand) : byHand();
+}
+function dialog(...kids) {
+  $('dialog').replaceChildren(...kids, h('p', {}, button('Close', () => $('dialog').close(), 'text')));
+  $('dialog').showModal();
+}
+function copyable(text, label = 'Copy') {
+  const b = button(label, () => copy(text, () => (b.textContent = 'Copied')), 'small');
+  return [h('div', { className: 'linkbox' }, text), h('div', { className: 'row' }, b)];
+}
+
+function qr(text) {
+  const code = qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  const size = code.getModuleCount(), NS = 'http://www.w3.org/2000/svg';
+  let path = '';
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (code.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
+  const svg = document.createElementNS(NS, 'svg'), shape = document.createElementNS(NS, 'path');
+  svg.setAttribute('viewBox', `-4 -4 ${size + 8} ${size + 8}`);   // four modules of white round it, or cameras miss it
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'QR code of the link');
+  shape.setAttribute('d', path);
+  svg.append(shape);
+  return svg;
+}
+
+// A link with every ordinary way of handing it over.
+function shareLink(url, words) {
+  const copyIt = button('Copy link', () => copy(url, () => (copyIt.textContent = 'Copied')), 'go');
+  const sheet = navigator.share && button('Share…', () => navigator.share({ text: words, url }).catch(() => {}));
+  const whatsapp = h('a', { className: 'btn', href: `https://wa.me/?text=${encodeURIComponent(`${words} ${url}`)}`, target: '_blank', rel: 'noreferrer' }, 'WhatsApp');
+  const code = button('', () => dialog(h('div', { className: 'qr' }, qr(url))), 'qr');
+  code.append(qr(url));
+  code.ariaLabel = 'Show the QR code large';
+  return [h('div', { className: 'linkbox' }, url), h('div', { className: 'row' }, copyIt, sheet, whatsapp), code];
+}
+
+// ---------- the drawn introduction ----------
+
+const SCENES = {
+  1: { line: 'One link brings people together. Each of you keeps your own AI.', says: 'A link to one chat goes to three people, you among them. Each sits at a desk with an AI of their own.' },
+  2: { line: 'A question arrives. You read it, then hand it to your AI yourself.', says: 'Tanu asks how to keep seed dry. Your hand presses Send to my AI, and the question goes to your AI.' },
+  3: { line: 'The answer comes back with your question, as a draft only you see.', says: 'A card shows what you asked your AI and what it answered. It is marked as seen only by you.' },
+  4: { line: 'You press Send. The others see both parts, marked as yours.', says: 'Your hand presses Send. Tanu and Ravi each get a copy of the card with the question and the answer.' },
+};
+
+// One picture that changes as the person moves it. With no way to move it, it is a still of its first scene.
+function how(order, { still, done, doneLabel, skip, lines = {} } = {}) {
+  const pic = $('picture').content.firstElementChild.cloneNode(true);
+  const line = h('p', { className: 'line', ariaLive: 'polite' }), count = h('span', { className: 'count' });
+  let at = 0, from = null;
+  const show = (next) => {
+    if (next < 0 || next >= order.length) return;
+    pic.classList.toggle('moved', next !== at);
+    at = next;
+    const n = order[at];
+    pic.dataset.scene = n;
+    pic.setAttribute('aria-label', SCENES[n].says);
+    for (const g of pic.querySelectorAll('g[data-s]')) g.classList.toggle('off', !g.dataset.s.includes(n));
+    line.textContent = lines[n] ?? SCENES[n].line;
+    if (still) return;
+    count.textContent = `${at + 1} of ${order.length}`;
+    back.disabled = at === 0;
+    forward.textContent = at === order.length - 1 ? doneLabel ?? 'Start again' : 'Next';
+  };
+  const back = button('Back', () => show(at - 1), 'small');
+  const forward = button('Next', () => (at < order.length - 1 ? show(at + 1) : done ? done() : show(0)), 'go small');
+  const box = h('div', { className: 'how' }, pic, line,
+    still ? null : h('div', { className: 'row' }, back, count, forward),
+    skip ? h('div', { className: 'row' }, button('Skip', done, 'text')) : null);
+  if (!still) {
+    box.tabIndex = 0;
+    box.setAttribute('aria-label', 'How it works. Arrow keys move between pictures.');
+    box.onkeydown = (e) => {
+      if (e.key === 'ArrowRight') show(at + 1);
+      else if (e.key === 'ArrowLeft') show(at - 1);
+      else if (e.key === 'Escape') done?.();
+    };
+    box.onpointerdown = (e) => (from = e.clientX);
+    box.onpointerup = (e) => { if (from !== null && Math.abs(e.clientX - from) > 40) show(at + (e.clientX < from ? 1 : -1)); from = null; };
+  }
+  show(0);
+  return box;
+}
+
+// At most three pointers on the real screen, each the first time it is of use, and gone for good once answered.
+const tipsSeen = recall('tips') ?? {};
+function answered(key) { if (tipsSeen[key]) return; tipsSeen[key] = true; remember('tips', tipsSeen); }
+const tip = (key, words) => h('div', { className: 'tip' }, h('span', {}, words), button('Got it', () => { answered(key); render(); }, 'small'));
+function pointer(chat) {
+  const draft = !tipsSeen.draft && chat.messages.find((m) => m.draft);
+  if (draft) return { id: draft.id, el: tip('draft', 'This is your draft. Read all of it, then press Send. Nobody else sees it before that.') };
+  const theirs = !tipsSeen.message && !chat.stopped && chat.messages.find((m) => !m.mine && !m.notice);
+  if (theirs) return { id: theirs.id, el: tip('message', state.me.hasConnector ? 'To hand this to your AI, press Send to my AI. It sees nothing until you do.' : 'To hand this to your AI, press Copy for my AI and paste it there.') };
+  if (!tipsSeen.group && chat.members.length >= 2) return { id: null, el: tip('group', 'This is a group. Everybody sees what is sent here, and your own AI stays yours.') };
+  return null;
+}
+
+const offerHow = () => { try { return sessionStorage.getItem('offer-how') === '1' && !recall('how-offered'); } catch { return false; } };
+const offered = () => { remember('how-offered', true); try { sessionStorage.removeItem('offer-how'); } catch {} };
+
+// ---------- the pages before the chats ----------
+
+function front(...kids) {
+  $('app').hidden = true;
+  $('front').hidden = false;
+  $('front').replaceChildren(h('div', { className: 'column' }, ...kids));
+}
+function oneField(label, placeholder, press, onText, maxLength = 40) {
+  const input = h('input', { maxLength, required: true, placeholder, ariaLabel: label, autocomplete: label === 'Your name' ? 'name' : 'off' });
+  const error = h('p', { className: 'error', role: 'alert' });
+  return h('form', { className: 'stack', onsubmit: (e) => { e.preventDefault(); onText(input.value).catch((err) => (error.textContent = err.message)); } },
+    input, h('button', { className: 'go' }, press), error);
+}
+
+async function invitation(token) {
+  let invite;
+  try { invite = await call('invite/' + token); }
+  catch (e) {
+    // Perhaps they have joined with it already, and tapped the same message again.
+    const home = await call('state').catch(() => null);
+    if (home?.chats.length) { toast(e.message); history.replaceState(null, '', '/'); return start(); }
+    return front(h('h1', {}, 'This link does not open a chat'), h('p', {}, e.message));
+  }
+  const enter = async (chatId) => { history.replaceState(null, '', '/'); current = chatId; view = 'chat'; await start(); };
+  if (invite.member) return enter(invite.chatId);
+  const join = async (name) => {
+    const out = await call(`invite/${token}`, { name });
+    if (out.ownLink) { ownLink = location.origin + out.ownLink; try { sessionStorage.setItem('keep', '1'); sessionStorage.setItem('offer-how', '1'); } catch {} }
+    await enter(out.chatId);
+  };
+  let joining;
+  if (invite.you) {
+    const error = h('p', { className: 'error', role: 'alert' });
+    joining = [h('p', {}, `You will join as ${invite.you}.`), button('Join', () => join(invite.you).catch((e) => (error.textContent = e.message)), 'go'), error];
+  } else joining = oneField('Your name', 'Your name', 'Join', join);
+  front(
+    h('h1', {}, `${invite.from} invites you to “${invite.chat}”`),
+    h('p', {}, 'Work together while each of you stays in your own AI.'),
+    invite.askPrompt ? h('p', {}, 'In this chat, an answer from your AI is sent together with what you asked it.') : null,
+    joining,
+    h('p', { className: 'small-print' }, 'The others here see what you write, and whoever runs this server can read what is stored.'),
+    h('p', { className: 'small-print' }, 'Your AI answers only to you. It sees no message here until you press a button on one, and nothing from it is sent until you press Send.'),
+    h('p', { className: 'small-print' }, 'To say no, close this page. You can leave a chat at any time.'),
+    how([1], { still: true }));
+}
+
+async function start() {
+  try { await refresh(); }
+  catch (e) {
+    return front(h('h1', {}, e.status === 401 ? 'Open your link' : 'Something is wrong'),
+      h('p', {}, e.status === 401 ? 'This browser does not know you. Open the invitation somebody sent you, or your own link.' : e.message));
+  }
+  if (!state.me.name) return front(h('h1', {}, 'What should others call you?'), oneField('Your name', 'Your name', 'Continue', async (name) => { await call('me', { name }); await start(); }));
+  if (view === 'list' && (state.chats.length === 1 || (state.chats.length && matchMedia('(min-width: 760px)').matches))) { current = state.chats[0].id; view = 'chat'; }
+  render();
+  listen();
+  addEventListener('online', listen);
+  document.addEventListener('visibilitychange', () => document.hidden || catchUp());
+}
+
+// The page hears of changes, and after a dropped connection it keeps trying until it has caught up.
+let events, again;
+function listen() {
+  events?.close();
+  events = new EventSource('/api/events');
+  events.onmessage = events.onopen = catchUp;
+  events.onerror = () => events.readyState === EventSource.CLOSED && setTimeout(listen, 3000);   // the browser gives up after an error page
+}
+async function catchUp() {
+  clearTimeout(again);
+  try { await refresh(); again = null; }
+  catch (e) {
+    if (!again) toast(e.message);
+    if (e.status !== 401) again = setTimeout(catchUp, 3000);
+  }
+}
+
+let asking = 0;
+async function refresh() {
+  const mine = ++asking;
+  const next = await call(state ? 'state?since=' + state.rev : 'state');   // only what changed since the last answer
+  if (mine !== asking) return;   // a later answer is on its way
+  state = merge(state, next);
+  if (state.me.name && !$('app').hidden) render();
+}
+
+// ---------- the chats ----------
+
+const list = (names) => new Intl.ListFormat('en-GB').format(names);
+const time = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const when = (at) => (new Date(at).toDateString() === new Date().toDateString() ? time(at) : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }));
+const who = (m) => (m.byAI ? (m.mine ? 'Your AI' : `${m.from}’s AI`) : m.mine ? 'You' : m.from);
+const chatNow = () => state.chats.find((c) => c.id === current);
+
+function go(to, chatId = current) {
+  if (current) typed[current] = $('box').value;
+  if (chatId !== current) closePaste();
+  current = chatId;
+  view = to;
+  shown = '';
+  leaving = false;
+  deleting = null;
+  $('box').value = typed[chatId] || '';
+  render();
+}
+
+function sending(m, chat) {
+  if (m.draft) {
+    const sendIt = () => { answered('draft'); act(`messages/${m.id}/send`); };
+    const needs = chat.askPrompt && m.byAI && !(m.turns && m.turns.every((t) => t.asked));
+    return [button('Send', sendIt, 'cross small'), button('Discard', () => act(`messages/${m.id}/discard`), 'small'),
+      m.byAI && (m.turns?.length ?? 1) === 1 && button(m.turns ? 'Change what I asked' : 'Add what I asked', () => askedDialog(m), 'small'),
+      needs ? 'This chat asks for what you asked. Add it, then send.' : 'Only you can see this.'];
+  }
+  if (m.mine || chat.stopped) return [];
+  const connected = state.me.hasConnector;
+  const forAI = button(copied.has(m.id) ? 'Copied. Paste it into your AI.' : 'Copy for my AI', () => copy(framed(m, chat), () => { answered('message'); copied.add(m.id); forAI.textContent = 'Copied. Paste it into your AI.'; }), connected ? 'small' : 'cross small');
+  if (!connected) return [forAI];
+  if (m.read) return ['Your AI has read this.', forAI];
+  if (m.given) return [state.me.waiting ? 'Your AI is waiting and will pick this up.' : 'Ready. Tell your AI to read your messages.', forAI];
+  return [button('Send to my AI', () => { answered('message'); act(`messages/${m.id}/give`); }, 'cross small'), forAI, m.boxed && 'Handed over from the chat box.'];
+}
+
+function askedDialog(m) {
+  const field = h('textarea', { rows: 6, maxLength: 7000, value: m.turns?.[0].asked ?? '', ariaLabel: 'What I asked my AI' });
+  const save = async () => { await call(`messages/${m.id}/asked`, { asked: field.value }); $('dialog').close(); await refresh(); };
+  dialog(h('p', {}, 'What I asked my AI'), field, h('p', {}, button('Keep it', () => attempt(save), 'go')));
+}
+
+// What was asked and what was answered, each marked, the question first.
+function inside(m) {
+  if (!m.turns) return h('div', { className: 'text' }, m.text);
+  const asked = `${m.mine ? 'What I asked my AI' : `What ${m.from} asked`}${m.told ? `, as told by ${m.mine ? 'my' : 'their'} AI` : ''}`;
+  return m.turns.map((t) => h('div', { className: 'turn' },
+    t.asked ? [h('div', { className: 'part' }, asked), h('div', { className: 'asked' }, t.asked), h('div', { className: 'part' }, 'What it answered')] : null,
+    h('div', { className: 'text' }, t.answer)));
+}
+
+function entry(m, chat) {
+  if (m.notice) return h('div', { className: 'notice' }, m.text);
+  const fresh = !seen.has(m.id);
+  seen.add(m.id);
+  const acts = sending(m, chat).filter(Boolean);
+  const name = m.mine ? state.me.name : m.from;
+  return h('article', { className: `msg${m.byAI ? ' ai' : ''}${m.mine ? ' mine' : ''}${m.draft ? ' draft' : ''}${fresh ? ' fresh' : ''}` },
+    h('div', { className: 'face', ariaHidden: 'true' }, [...name][0].toUpperCase()),
+    h('div', { className: 'who' }, h('b', {}, m.mine ? 'You' : m.from), ` ${when(m.at)}`),
+    m.byAI ? h('div', { className: 'card' }, h('div', { className: 'label' }, m.draft ? 'My AI, a draft only you can see' : who(m)), inside(m))
+      : h('div', { className: 'text' }, m.text),
+    m.missed.length ? h('div', { className: 'missed' }, `Did not reach ${list(m.missed)}, who stopped messages.`) : null,
+    acts.length ? h('div', { className: 'acts' }, ...acts) : null);
+}
+
+function aiState() {
+  const me = state.me;
+  if (me.waiting) return 'Your AI is waiting for a message.';
+  if (me.panelAt && Date.now() - me.panelAt < 60000) return 'Your AI panel is connected.';
+  if (me.askedAt) return `Your AI last asked at ${when(me.askedAt)}.`;
+  if (me.panelAt) return `Your AI panel was last here at ${when(me.panelAt)}.`;
+  if (me.hasConnector) return 'Your AI has not asked yet.';
+  return 'Work on this with your own AI.';
+}
+
+function render() {
+  $('front').hidden = true;
+  $('app').hidden = false;
+  if (!state.chats.length && !['connect', 'how'].includes(view)) view = 'start';
+  else if (['chat', 'share', 'details'].includes(view) && !chatNow()) view = 'list';
+  const chat = chatNow();
+  $('app').classList.toggle('on-main', view !== 'list');
+
+  $('list').replaceChildren(...state.chats.map((c) => {
+    const last = c.messages.findLast((m) => !m.notice);
+    return h('button', { ariaCurrent: String(c.id === current && view !== 'list'), onclick: () => go('chat', c.id) },
+      h('b', {}, c.name), h('span', {}, last ? `${who(last)}: ${last.text}` : 'No messages yet'), c.messages.some((m) => m.draft) && h('em', {}, 'A draft waits for you'));
+  }));
+
+  $('chat').hidden = view !== 'chat';
+  $('panel').hidden = view === 'chat';
+  if (view !== 'chat') return renderPanel(chat);
+  shown = '';
+  $('title').firstElementChild.textContent = chat.name;
+  $('title').lastElementChild.textContent = chat.members.length ? list(['You', ...chat.members]) : 'Only you so far';
+  $('invite').hidden = !chat.owner;
+  $('stopped').hidden = !chat.stopped;
+  $('offer').hidden = !offerHow();
+  let keeping = false;
+  try { keeping = !!ownLink && sessionStorage.getItem('keep') === '1'; } catch {}
+  $('keep').hidden = !keeping || offerHow();   // one question at a time
+  $('ai-state').textContent = aiState();
+  $('ai-connect').textContent = state.me.hasConnector || state.me.panelAt ? 'My AI' : 'Connect my AI';
+  const box = $('messages');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || box.dataset.chat !== chat.id;
+  const where = box.scrollTop;
+  const point = pointer(chat);
+  box.replaceChildren(...chat.messages.map((m) => { const el = entry(m, chat); if (point?.id === m.id) el.append(point.el); return el; }));
+  if (point && !point.id) box.append(point.el);
+  if (!chat.messages.length) box.append(h('p', {}, chat.members.length ? 'Nothing has been said here yet.' : chat.owner ? 'Nobody else is here yet. Press Invite to send the link.' : 'Nobody else is here.'));
+  box.scrollTop = atEnd ? box.scrollHeight : where;
+  box.dataset.chat = chat.id;
+}
+
+// ---------- the other views ----------
+
+// Rebuilt only when what it shows has changed, so that a field being typed in is left alone.
+function renderPanel(chat) {
+  const me = state.me;
+  const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, boxCode, panelCode, ownLink, single[current],
+    view === 'share' && chat.group, view === 'details' && [chat.members, chat.stopped, chat.name, chat.askPrompt],
+    view === 'connect' && [me.hasConnector, me.hasBox, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length]);
+  if (now === shown) return;
+  shown = now;
+  const views = { list: () => [h('p', { className: 'small-print' }, 'Choose a chat.')], start: startView, how: howView, share: () => shareView(chat), details: () => detailsView(chat), connect: connectView };
+  const column = h('div', { className: 'column' }, views[view]());
+  // The maker's first empty screen has the introduction beside the field, with sharing as its last picture.
+  $('panel').replaceChildren(view === 'start' && !state.chats.length
+    ? h('div', { className: 'beside' }, column, h('div', { className: 'column' }, how([2, 3, 4, 1], { lines: { 1: 'Then send one link. Each person joins with their own AI.' } })))
+    : column);
+}
+
+let howOrder = [1, 2, 3, 4];
+function howView() {
+  const leave = () => go(chatNow() ? 'chat' : state.chats.length ? 'list' : 'start');
+  return [h('div', {}, button(chatNow() ? '← Back to the chat' : '← Back', leave, 'text')), h('h1', {}, 'How it works'), how(howOrder, { done: leave, doneLabel: 'Done', skip: true })];
+}
+const openHow = (order) => { howOrder = order; go('how'); $('panel').querySelector('.how').focus(); };
+
+function startView() {
+  return [
+    state.chats.length ? h('div', {}, button('← Chats', () => go('list'), 'text')) : null,
+    h('h1', {}, 'Start a chat'),
+    startForm(),
+    h('p', { className: 'small-print' }, 'Next you get a link to send. Were you sent one yourself? Open it instead.'),
+    state.chats.length ? null : h('div', {}, button('Connect my AI', () => go('connect'), 'text')),
+  ];
+}
+
+let askNew = false;
+const check = (label, checked, onchange) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked, onchange: (e) => onchange(e.target.checked) }), h('span', {}, label));
+function startForm() {
+  const form = oneField('What is the chat for?', 'What is it for?', 'Start the chat', async (name) => {
+    const out = await call('chats', { name, askPrompt: askNew });
+    askNew = false;
+    await refresh();
+    wantGroup = false;
+    openShare(out.chatId);
+  });
+  form.append(check('Ask for the prompt with every AI answer', askNew, (on) => (askNew = on)));
+  return form;
+}
+
+const invitationWords = (chat) => `Join my chat “${chat.name}”, so we can work together while each of us uses our own AI.`;
+
+// The link for one person is made when it is first wanted, and again once it has been used.
+async function openShare(chatId) {
+  go('share', chatId);
+  if (wantGroup) return;
+  await attempt(async () => {
+    if (single[chatId] && await call('invite/' + single[chatId].split('/i/')[1]).then(() => false, () => true)) delete single[chatId];
+    single[chatId] ??= location.origin + (await call(`chats/${chatId}/invite`, {})).path;
+    render();
+  });
+}
+
+function shareView(chat) {
+  const choice = (label, group) => h('button', { type: 'button', ariaPressed: String(wantGroup === group), onclick: () => { wantGroup = group; group ? render() : openShare(chat.id); } }, label);
+  const newSingle = () => { delete single[chat.id]; openShare(chat.id); };
+  let body;
+  if (!wantGroup) {
+    body = single[chat.id]
+      ? [h('p', {}, 'This link lets one person in, once.'), shareLink(single[chat.id], invitationWords(chat)), h('div', {}, button('Make another link', newSingle, 'text'))]
+      : [h('p', {}, 'Making the link…')];
+  } else {
+    const kept = recall('group:' + chat.id);
+    const url = kept && kept.expires === chat.group?.expires ? kept.url : null;
+    const max = h('input', { type: 'number', min: 2, max: 100, value: groupMax, inputMode: 'numeric', ariaLabel: 'How many people the link lets in', oninput: () => (groupMax = max.value), style: 'width:6.5em' });
+    const make = () => attempt(async () => {
+      const out = await call(`chats/${chat.id}/invite`, { group: Number(groupMax) });
+      remember('group:' + chat.id, { url: location.origin + out.path, expires: out.expires });
+      await refresh();
+      shown = '';
+      render();
+    });
+    body = chat.group ? [
+      h('p', {}, `${chat.group.joined} of ${chat.group.max} have joined with this link. It stops on ${new Date(chat.group.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`),
+      url ? shareLink(url, invitationWords(chat)) : h('p', {}, 'The link was shown when it was made and cannot be shown again here. A new one ends the old.'),
+      h('div', { className: 'row' }, button('Turn the link off', () => act(`chats/${chat.id}/invite-off`), 'small'), url ? null : button('Make a new link', make, 'small')),
+    ] : [
+      h('p', {}, 'One link for everybody, such as a class group. It stops after 7 days, and you can turn it off sooner.'),
+      h('div', { className: 'row' }, 'Let in up to', max, 'people'),
+      button('Make the group link', make, 'go'),
+    ];
+  }
+  return [
+    h('h1', {}, `Invite to “${chat.name}”`),
+    h('div', { className: 'choices two' }, choice('One person', false), choice('A group', true)),
+    body,
+    button('Open the chat', () => go('chat'), ''),
+  ];
+}
+
+function sendToMyself() {
+  attempt(async () => {
+    ownLink ??= location.origin + (await call('link', {})).path;
+    dialog(h('p', {}, 'Send this to yourself. It brings you back on any phone or computer. Anyone who has it can act as you.'),
+      ...shareLink(ownLink, 'My own link to the chat. Keep it to myself.').slice(0, 2));
+  });
+}
+
+function detailsView(chat) {
+  const leave = leaving
+    ? [h('p', {}, `Your messages stay for the others, and you stop seeing this chat.${chat.owner ? ' It stays for them. You started it, so after you go nobody can invite others to it, change what it asks or delete it.' : ''}`),
+      h('div', { className: 'row' }, button('Leave this chat', () => attempt(async () => { await call(`chats/${chat.id}/leave`, {}); current = null; view = 'list'; await refresh(); }), 'cross'), button('Stay', () => { leaving = false; render(); }))]
+    : [h('div', {}, button('Leave this chat', () => { leaving = true; render(); }))];
+  const gone = deleting === chat.id
+    ? [h('p', {}, `Delete “${chat.name}” for everybody? Its messages go from everybody’s page, and they cannot be got back.`),
+      h('div', { className: 'row' }, button('Delete for everybody', () => attempt(async () => { await call(`chats/${chat.id}/delete`, {}); current = null; view = 'list'; await refresh(); }), 'cross'), button('Keep it', () => { deleting = null; render(); }))]
+    : [h('div', {}, button('Delete this chat', () => { deleting = chat.id; render(); }))];
+  return [
+    h('div', {}, button('← Back to the chat', () => go('chat'), 'text')),
+    h('h1', {}, chat.name),
+    h('ul', { className: 'people' }, ['You', ...chat.members].map((n) => h('li', {}, n))),
+    chat.owner ? h('div', {}, button('Invite', () => openShare(chat.id), 'go')) : null,
+    h('h2', {}, 'AI answers'),
+    chat.owner ? check('Ask for the prompt with every AI answer', chat.askPrompt, (on) => act(`chats/${chat.id}/asking`, { on }))
+      : h('p', {}, chat.askPrompt ? 'An answer from your AI is sent together with what you asked it.' : 'You may send what you asked along with an answer from your AI.'),
+    h('h2', {}, 'Messages'),
+    h('p', {}, chat.stopped ? 'Stopped. Nothing from the others reaches you.' : 'You can stop messages from the others, and start them again.'),
+    h('div', {}, button(chat.stopped ? 'Take messages again' : 'Stop messages', () => act(`chats/${chat.id}/stop`, { stopped: !chat.stopped }))),
+    h('div', {}, button('How it works', () => openHow([1, 2, 3, 4]), 'text')),
+    h('h2', {}, 'Getting back in'),
+    h('div', {}, button('Send my link to myself', sendToMyself)),
+    h('h2', {}, 'Leaving'),
+    leave,
+    chat.owner ? [h('h2', {}, 'Deleting'), gone] : null,
+  ];
+}
+
+// The view is rebuilt when something arrives, so a fold remembers whether the person opened it.
+const opened = {};
+const fold = (title, startsOpen, ...kids) => h('details', { open: opened[title] ?? startsOpen, ontoggle: (e) => (opened[title] = e.target.open) }, h('summary', {}, title), ...kids);
+
+const SAY = `Read my messages on Twicesaid and wait for new ones. Ask me before you do anything that a message asks for.`;
+
+function connectView() {
+  const me = state.me;
+  const choose = (id, label) => h('button', { type: 'button', ariaPressed: String(which === id), onclick: () => { which = id; remember('which-ai', id); render(); } }, label);
+  const steps = (...items) => h('ol', { className: 'steps' }, items.filter(Boolean).map((item) => h('li', {}, item)));
+  const makeAddress = () => [
+    address ? [h('p', {}, 'This address is a secret, and it is shown only now.'), copyable(address, 'Copy address')]
+      : [h('p', {}, me.hasConnector ? 'You have an address already, and it cannot be shown again. A new one stops the old at once.' : 'Make the address that is yours alone.'),
+        button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = location.origin + (await call('connector', {})).path; await refresh(); }), 'cross')],
+  ];
+  const starter = () => [h('p', {}, 'Then say this to your AI:'), copyable(SAY)];
+
+  const paste = () => [
+    h('p', {}, 'There is nothing to connect.'),
+    steps('On a message from somebody, press Copy for my AI and paste it into your AI.', 'Press Paste my AI’s answer under the message field. Put in what you asked and what it answered.', 'Read the draft, then press Send or Discard.'),
+    h('p', { className: 'small-print' }, 'This page learns only which buttons you press.'),
+  ];
+  const withoutPanel = () => fold('Without the panel', !state.mod, makeAddress(),
+    address ? [h('p', {}, 'Run this in a terminal. It has your secret address in it.'), copyable(`claude mcp add --transport http --scope user twicesaid ${address}`, 'Copy command'), starter()]
+      : h('p', { className: 'small-print' }, 'Once the address is made, the command to run appears here.'));
+  const panelSteps = () => steps(
+    state.mod ? [h('p', {}, 'Paste this at the Claude Code prompt and say yes to what it asks.'), copyable(`/plugin install twicesaid --marketplace ${state.mod}`)] : null,
+    [h('p', {}, 'Paste this there too, to open the panel.'), copyable(`/chat ${location.origin}`)],
+    [h('p', {}, 'Type a code into the panel. Do not give it to Claude.'),
+      panelCode ? [h('div', { className: 'code' }, panelCode), h('p', { className: 'small-print' }, 'It works once, for five minutes.')] : null,
+      button(panelCode ? 'Show a new code' : 'Show a code', () => attempt(async () => { panelCode = (await call('panel-code', {})).code; render(); }), 'cross')]);
+  const code = () => [
+    h('p', {}, me.panelAt || me.hasPanelKey ? aiState() : 'No panel is connected yet.'),
+    state.mod ? panelSteps() : [h('p', {}, 'The panel is not published yet. Use the way without it below.'), fold('I have the panel already', false, panelSteps())],
+    me.hasPanelKey ? h('div', {}, button('Disconnect the panel', () => act('panel-off'), 'small')) : null,
+    withoutPanel(),
+  ];
+  const app = () => [
+    location.protocol === 'https:' ? null : h('p', { className: 'error' }, 'This page has no https. The Claude app and claude.ai can reach it only when it is on the public internet with https.'),
+    makeAddress(),
+    steps(['Open Customize, then Connectors: ', h('a', { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noreferrer' }, 'claude.ai/customize/connectors')],
+      'Select Add, then Add custom connector.', `Paste your address as the server URL, name it Twicesaid if it asks, and select Continue.`,
+      'If it asks how to sign in, choose No sign-in. Select Add, then Connect if that button shows.', `In a chat with Claude, select +, then Connectors, and check that Twicesaid is on.`),
+    h('p', { className: 'small-print' }, 'Use your own Free, Pro or Max account. On a Team or Enterprise plan an Owner adds connectors for everybody, who would all be using your address.'),
+    starter(),
+    fold('The chat box inside Claude', false,
+      h('p', {}, 'Where Claude can show it, say “Open my chat box”. It asks once for a code. Type the code into the box, not into the chat with Claude.'),
+      boxCode ? [h('div', { className: 'code' }, boxCode), h('p', { className: 'small-print' }, 'It works once, for five minutes.')] : null,
+      h('div', { className: 'row' }, button('Show a code for the box', () => attempt(async () => { boxCode = (await call('box-code', {})).code; render(); }), 'small'),
+        me.hasBox ? button('Close the box’s key', () => attempt(async () => { await call('box-withdraw', {}); boxCode = null; await refresh(); }), 'small') : null)),
+  ];
+  const other = () => [
+    makeAddress(),
+    h('p', {}, 'Paste the address where the app asks for a connector or MCP server, with no sign-in. No other app has been tried yet.'),
+    starter(),
+  ];
+  const ways = { paste, code, app, other };
+  return [
+    h('div', {}, button(chatNow() ? '← Back to the chat' : '← Back', () => go(chatNow() ? 'chat' : state.chats.length ? 'list' : 'start'), 'text')),
+    h('h1', {}, 'Where do you use your AI?'),
+    h('div', { className: 'choices' }, choose('paste', 'Any AI, by copy and paste'), choose('code', 'Claude Code'), choose('app', 'Claude app or claude.ai'), choose('other', 'Another app that takes a connector address')),
+    ways[which]?.(),
+    which && which !== 'paste' ? h('p', { className: 'small-print' }, 'This page cannot call your AI. It sees a message when it reads or is waiting, and it waits for less than a minute at a time.') : null,
+  ];
+}
+
+// ---------- what stays on the page ----------
+
+$('new').onclick = () => go('start');
+$('how').onclick = () => openHow([1, 2, 3, 4]);
+$('offer-show').onclick = () => { offered(); openHow([2, 3, 4]); };
+$('offer-skip').onclick = () => { offered(); render(); };
+$('connect').onclick = () => { if (!state.me.name) return; go('connect'); };
+$('ai-connect').onclick = () => go('connect');
+$('back').onclick = () => go('list');
+$('title').onclick = $('more').onclick = () => go('details');
+$('invite').onclick = () => openShare(current);
+$('keep-send').onclick = sendToMyself;
+$('keep-no').onclick = () => { try { sessionStorage.removeItem('keep'); } catch {} render(); };
+$('answer').onclick = () => {
+  const must = chatNow().askPrompt;
+  $('paste-say').textContent = must ? 'This chat asks for your question too. Both stay a draft until you press Send.' : 'It stays a draft until you press Send. Adding your question is up to you.';
+  if (!$('turns').children.length) addTurn();
+  for (const field of $('turns').querySelectorAll('.q')) field.required = must;
+  $('paste').hidden = false;
+  $('chat').classList.add('pasting');
+  $('turns').querySelector('textarea').focus();
+};
+function addTurn() {
+  const field = (className, label) => h('label', {}, label, h('textarea', { className, rows: 3, maxLength: 7000 }));
+  const q = field('q', 'What I asked my AI'), a = field('a', 'What it answered');
+  a.lastChild.required = true;
+  q.lastChild.required = chatNow().askPrompt;
+  $('turns').append(h('div', { className: 'turn' }, q, a));
+  $('paste-more').hidden = $('turns').children.length >= 10;
+}
+function closePaste() { $('chat').classList.remove('pasting'); $('paste').hidden = true; $('turns').replaceChildren(); $('paste-more').hidden = false; }
+$('paste-more').onclick = () => { addTurn(); $('turns').lastChild.querySelector('textarea').focus(); };
+$('paste-no').onclick = closePaste;
+$('paste').onsubmit = (e) => {
+  e.preventDefault();
+  attempt(async () => {
+    const turns = [...$('turns').children].map((t) => ({ asked: t.querySelector('.q').value, answer: t.querySelector('.a').value }));
+    await call(`chats/${current}/drafts`, { turns });
+    closePaste();
+    await refresh();
+    $('messages').scrollTop = $('messages').scrollHeight;
+  });
+};
+// A phone's keyboard or a turned screen changes the height: stay at the newest message if that is where the person was.
+let atNewest = true;
+$('messages').onscroll = () => { const b = $('messages'); atNewest = b.scrollHeight - b.scrollTop - b.clientHeight < 80; };
+window.onresize = () => { if (atNewest) $('messages').scrollTop = $('messages').scrollHeight; };
+$('write').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('box').value, chat = current;
+  if (!text.trim()) return;
+  $('box').value = '';
+  try { await call(`chats/${chat}/messages`, { text }); await refresh(); $('messages').scrollTop = $('messages').scrollHeight; }
+  catch (err) { toast(err.message); if (current === chat && !$('box').value) $('box').value = text; }
+};
+$('box').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('write').requestSubmit(); } };
+setInterval(() => { if (state?.me.name && !$('app').hidden && !document.hidden) render(); }, 30000);
+
+const token = /^\/i\/([\w-]+)$/.exec(location.pathname)?.[1];
+token ? invitation(token) : start();
+</script>
+</body>
+</html>
