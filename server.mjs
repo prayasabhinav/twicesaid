@@ -150,7 +150,11 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   const csp = (html) => `default-src 'none'; script-src 'sha256-${createHash('sha256').update(html.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64')}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`;
   const pageCsp = csp(page), homeCsp = csp(home);   // the script is the same with the choice or without
   const start = requests ? home : home.replace(/ *<!--ask-->[\s\S]*?<!--\/ask-->\n/g, '');
-  const html = (res, text, policy) => res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': policy }).end(text);
+  // A link's preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
+  const html = (req, res, text, policy) => {
+    const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': policy }).end(text.replaceAll('__ORIGIN__', `${secure(req) ? 'https' : 'http'}://${host}`));
+  };
   const fonts = Object.fromEntries(['gabarito', 'redhatmono'].map((n) => [`/fonts/${n}.woff2`, readFileSync(new URL(`./public/fonts/${n}.woff2`, import.meta.url))]));
   // The box is one HTML file with the MCP Apps class written into it, since it may load no script from elsewhere.
   const sdk = readFileSync(new URL('./vendor/ext-apps-2.1.0-app.js', import.meta.url), 'utf8');
@@ -651,12 +655,8 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
         return res.writeHead(302, { Location: '/chats', 'Cache-Control': 'no-store' }).end();
       }
       if (req.method === 'GET' && path === '/about') return res.writeHead(302, { Location: '/' }).end();   // its earlier address
-      if (req.method === 'GET' && path === '/') {
-        // A preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
-        const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
-        return html(res, start.replaceAll('__ORIGIN__', `${secure(req) ? 'https' : 'http'}://${host}`), homeCsp);
-      }
-      if (req.method === 'GET' && (path === '/chats' || path.startsWith('/i/') || (requests && path.startsWith('/in/')))) return html(res, page, pageCsp);
+      if (req.method === 'GET' && path === '/') return html(req, res, start, homeCsp);
+      if (req.method === 'GET' && (path === '/chats' || path.startsWith('/i/') || (requests && path.startsWith('/in/')))) return html(req, res, page, pageCsp);
       if (req.method === 'GET' && path === '/images/share.png') return res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' }).end(share);
       if (req.method === 'GET' && fonts[path]) return res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'max-age=31536000', 'Access-Control-Allow-Origin': '*' }).end(fonts[path]);
       send(res, 404, { error: 'Not found.' });

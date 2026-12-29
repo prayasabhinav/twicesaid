@@ -603,7 +603,8 @@ test('24. everybody gets the start page, the chats have an address of their own,
   assert.match((await get('/', 'not-a-key')).text, /Where do you start\?/);
   assert.match((await get('/', people.asha.key)).text, /Where do you start\?/);
   assert.equal((await get('/about')).status, 302);
-  assert.match(stranger.text, new RegExp(`og:image" content="${at}/images/share\\.png"`));
+  assert.match(stranger.text, new RegExp(`og:image" content="${at}/images/share\\.png\\?2"`));
+  assert.match((await get('/i/anything', null, { 'x-forwarded-proto': 'https' })).text, /og:image" content="https:\/\/[^"]+\/images\/share\.png/);
   assert.match((await get('/', null, { 'x-forwarded-proto': 'https' })).text, /og:url" content="https:/);
   assert.equal((await get('/images/share.png')).type, 'image/png');
   const secret = await newChat('Surprise party for Meera');

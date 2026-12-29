@@ -56,8 +56,16 @@ const card = (height, seatsAt) => `<svg xmlns="http://www.w3.org/2000/svg" width
 <text x="72" y="294" font-family="Gabarito" font-size="34" fill="#5b5b66">Nothing passes on until they press Send.</text>
 <g transform="translate(0 ${seatsAt})">${seat(150, 30, '#e4e2dc')}${seat(550, 30, '#00087a')}${seat(950, 30, '#e4e2dc')}</g></svg>`;
 writeFileSync(out('banner.svg'), card(460, 320));
-await tab.setViewportSize({ width: 1280, height: 640 });
-await tab.setContent(`<style>body{margin:0;background:#fbfaf6}</style>${card(640, 420).replace('rx="28"', '')}`);
+// The share picture is what a link shows in a message. The two marks of the logo hold the two times an answer is said.
+const QUOTE = 'M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z';
+const said = (x, y, fill, lines) => `<path transform="translate(${x} ${y}) scale(8.4)" d="${QUOTE}" fill="${fill}"/>${lines.map((line, i) => `<text x="${x + 34}" y="${y + 86 + i * 54}" font-size="48">${line}</text>`).join('')}`;
+const share = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><style>${fonts}</style>
+<rect width="1200" height="630" fill="#00087a"/>
+<g font-family="Gabarito" font-weight="700" fill="#ffffff"><text x="64" y="138" font-size="80" letter-spacing="-1.6">${NAME}</text>
+<g font-size="50" letter-spacing="-.6">${['Talk together,', 'each with your', 'own AI.'].map((line, i) => `<text x="64" y="${442 + i * 56}">${line}</text>`).join('')}</g></g>
+<g font-family="Gabarito" font-weight="600" fill="#00087a">${said(500, 88, '#fff899', ['said by', 'your AI,', 'to you'])}${said(830, 88, '#ffad99', ['said by', 'you, to', 'the others'])}</g></svg>`;
+await tab.setViewportSize({ width: 1200, height: 630 });
+await tab.setContent(`<style>body{margin:0}</style>${share}`);
 await tab.evaluate(() => document.fonts.ready);
 await tab.screenshot({ path: out('share.png') });
 
