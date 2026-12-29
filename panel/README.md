@@ -10,7 +10,7 @@ At the prompt of a Claude Code session in a terminal, type `/plugin install twic
 
 ## What it does
 
-- The top of the panel says whose name it is signed in under, and on which server.
+- The top of the panel has your name and the server you are signed in to.
 - You can start a chat there, and copy an invitation that lets one person in.
 - *Send to Claude* puts a message into your session, marked as another person's words, and Claude tells you what it asks for.
 - From then until you type a reply, the panel refuses every tool call from Claude except reading and searching files and writing a draft.

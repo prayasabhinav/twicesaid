@@ -92,7 +92,7 @@ test('a short code from the page signs the panel in, on the address typed after 
   const { asked, ui } = await start($, on, 'ABCD-EFGH', 'http://127.0.0.1:8811')
   expect(asked.find(a => a.path === 'panel-pair')?.body).toEqual({ code: 'ABCD-EFGH' })
   expect(asked.at(-1)?.cookie).toBe('key=fromcode')
-  expect((await ui.find({ type: 'Text', text: /Signed in as/ }))?.text).toBe('Signed in as Kabir on 127.0.0.1:8811')
+  expect((await ui.find({ type: 'Text', text: /Kabir on/ }))?.text).toBe('Kabir on 127.0.0.1:8811')
 })
 
 test('a chat can be started, and its invitation shown and copied', async ($, on) => {

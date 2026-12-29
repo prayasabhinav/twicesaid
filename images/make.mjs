@@ -46,9 +46,11 @@ for (const n of ['1', '2', '3', '4']) {
 const person = (x, y, fill) => `<circle cx="${x}" cy="${y}" r="24" fill="${fill}" stroke="#15151c" stroke-width="3"/><path d="M${x - 42} ${y + 68}c0-26 18-38 42-38s42 12 42 38z" fill="${fill}" stroke="#15151c" stroke-width="3"/>`;
 const mark = (x, y) => `<path d="M${x} ${y}h44a12 12 0 0 1 12 12v32a12 12 0 0 1-12 12h-32a12 12 0 0 1-12-12z" fill="#fff899" stroke="#00087a" stroke-width="3"/><text x="${x + 28}" y="${y + 38}" text-anchor="middle" font-family="Red Hat Mono" font-weight="600" font-size="26" fill="#00087a">AI</text>`;
 const seat = (x, y, fill) => `${person(x, y, fill)}<path d="M${x + 42} ${y + 46}h30" stroke="#00087a" stroke-width="4" stroke-dasharray="8 7"/>${mark(x + 74, y + 24)}<path d="M${x - 56} ${y + 76}h200" stroke="#15151c" stroke-width="5" stroke-linecap="round"/>`;
+const LOGO = /<g[\s\S]*<\/g>/.exec(read('logo.svg').toString())[0];
 const card = (height, seatsAt) => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${height}" viewBox="0 0 1280 ${height}"><style>${fonts}</style>
 <rect width="1280" height="${height}" rx="28" fill="#fbfaf6"/>
-<text x="70" y="128" font-family="Gabarito" font-weight="700" font-size="84" fill="#00087a">${NAME}</text>
+<g transform="translate(74 70) scale(1.12)">${LOGO}</g>
+<text x="196" y="128" font-family="Gabarito" font-weight="700" font-size="84" fill="#00087a">${NAME}</text>
 <text x="72" y="196" font-family="Gabarito" font-weight="600" font-size="38" fill="#15151c">Guided conversations with AI participants.</text>
 <text x="72" y="248" font-family="Gabarito" font-size="34" fill="#5b5b66">Each person’s AI answers that person alone.</text>
 <text x="72" y="294" font-family="Gabarito" font-size="34" fill="#5b5b66">Nothing passes on until they press Send.</text>
@@ -58,6 +60,11 @@ await tab.setViewportSize({ width: 1280, height: 640 });
 await tab.setContent(`<style>body{margin:0;background:#fbfaf6}</style>${card(640, 420).replace('rx="28"', '')}`);
 await tab.evaluate(() => document.fonts.ready);
 await tab.screenshot({ path: out('share.png') });
+
+// The plugin's icon, a square.
+await tab.setViewportSize({ width: 512, height: 512 });
+await tab.setContent(`<style>body{margin:0;background:#fbfaf6}</style><svg width="512" height="512" viewBox="-21 -35 124 124">${LOGO}</svg>`);
+await tab.screenshot({ path: out('../panel/.claude-plugin/icon.png') });
 
 // ---------- the real screens ----------
 

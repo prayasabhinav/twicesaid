@@ -1,6 +1,6 @@
 # Twicesaid
 
-Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence.
+Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation.
 
 The name is for how an answer travels: it is said by your AI to you, and then by you to the others.
 

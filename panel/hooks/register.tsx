@@ -6,6 +6,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Chat, Hold, Invited, Message, Offer, View } from '../types'
 
+// A closing quotation mark: said once by the AI, in outline, and once by its person.
+const LOGO = [".---.\n|   |\n'-. |\n ,-'", ".###.\n#####\n'####\n ,##'"]
 const OPEN = { id: 'twicesaid', title: 'Chat', columns: 46 }
 const OFF: View = { isOn: false, problem: '', me: '', at: '', chats: [] }
 const NO_OFFER: Offer = { chatId: '', url: '' }
@@ -207,10 +209,24 @@ export const register: Register = on => {
     const v = await read($, view)
     const { from } = await read($, hold)
 
+    const logo = (
+      <Box flexDirection="row" gap={2}>
+        <Box mono flexDirection="row" gap={1} flexShrink={0}>
+          <Text>{LOGO[0]}</Text>
+          <Text color="suggestion">{LOGO[1]}</Text>
+        </Box>
+        <Box flexDirection="column">
+          <Text bold>Twicesaid</Text>
+          {v.me && <Text dimColor>{clean(v.me)} on {v.at.replace(/^https?:\/\//, '')}</Text>}
+        </Box>
+      </Box>
+    )
+
     const ask = await read($, invited)
     if (!v.me && ask.key)
       return (
         <Box flexDirection="column" gap={1}>
+          {logo}
           <Text bold>{clean(ask.from)} invites you to the chat "{clean(ask.chat)}".</Text>
           <Text>If you accept, their messages appear here. Your Claude sees one only when you press Send to Claude, and nothing your Claude writes goes to them until you press Send. You can stop messages at any time.</Text>
           {ask.askPrompt && <Text>In this chat, an answer from your AI is sent together with what you asked it.</Text>}
@@ -230,6 +246,7 @@ export const register: Register = on => {
       const server = (await $.store.get('server')) as string | undefined
       return (
         <Box flexDirection="column" gap={1}>
+          {logo}
           <Text>Paste the invitation somebody sent you, or your own link. If you have the chat page open, you can type its code instead.</Text>
           {server && <Text dimColor>A code is for {server}</Text>}
           <Input key="link" label="Code or link " placeholder="ABCD-EFGH or https://…" submitLabel="connect" autoFocus onSubmit={async text => {
@@ -260,7 +277,7 @@ export const register: Register = on => {
     const offer = await read($, offered)
     return (
       <Box flexDirection="column" gap={1}>
-        <Text dimColor>Signed in as {clean(v.me)} on {v.at.replace(/^https?:\/\//, '')}</Text>
+        {logo}
         <Box flexWrap="wrap" columnGap={1}>
           {v.chats.map(c => (
             <Button key={`chat-${c.id}`} label={clean(c.name)} variant={c === chat ? 'primary' : 'secondary'} onPress={() => update($, chosen, () => c.id)} />
