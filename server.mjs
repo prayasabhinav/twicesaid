@@ -11,7 +11,7 @@
 //         |
 //         v
 //   serve(), at each request
-//         |-- a page, a picture or a font -> html() with csp(), example() and secure(); /k/... signs in with signIn()
+//         |-- a page, a picture or a font -> html() and secure(), the pages and their rules from page.mjs; /k/... signs in with signIn()
 //         '-- /api/... -> api()
 //               |
 //               |-- body()     what was sent, at most so long
@@ -34,7 +34,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { isAddress, mailFromSettings } from './mail.mjs';
-import { forAI, framed, merge } from './words.mjs';
+import { pages, rule } from './page.mjs';
 
 const CODE_MINUTES = 5, MAX_GROUP = 100, GROUP_DAYS = 7;
 // The most that may be stored as one message, name or key. The page and the panel keep closer limits, on what is inside.
@@ -135,23 +135,10 @@ const PANEL = 'prayasabhinav/twicesaid';
 export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL, requests = process.env.CHAT_REQUESTS === '1', mail = mailFromSettings }) {
   mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : PANEL;
   const db = openDb(file);
-  const qr = readFileSync(new URL('./vendor/qrcode-generator-2.0.4.js', import.meta.url), 'utf8');
-  // The worked example is written once, in the start page, and the chats show it to somebody who has none yet.
-  const homeFile = readFileSync(new URL('./public/home.html', import.meta.url), 'utf8');
-  // Given two marks in the start page, gives back what stands between them.
-  const example = (from, to) => homeFile.split(from + '\n')[1].split(to)[0];
-  const client = readFileSync(new URL('./client.mjs', import.meta.url), 'utf8').replaceAll(/^export /gm, '');
-  const page = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8').replace('/*QR*/', () => qr).replace('/*CLIENT*/', () => client).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'))
-    .replace('/*EXAMPLE*/', () => example('/*EXAMPLE*/', '/*END*/')).replace('<!--EXAMPLE-->', () => example('<!--EXAMPLE-->', '<!--END-->')).replace('//EXAMPLE', () => example('//EXAMPLE', '//END'));
-  // The start page, for somebody who is not signed in. It draws the same scenes as the chats, taken from their page.
-  const drawing = /<template id="picture">[\s\S]*?<\/template>/.exec(page)[0];
-  const home = homeFile.replace('<!--PICTURE-->', () => drawing)
-    .replace('/*PIC*/', () => page.split('\n').filter((line) => line.startsWith('.pic')).join('\n')).replaceAll('__PANEL__', () => mod);
+  // The start page is for somebody who is not signed in.
+  const { page, home: start } = pages({ panel: mod, requests });
   const share = readFileSync(new URL('./images/share.png', import.meta.url));
-  // Given a page, gives back the rule a browser is to hold it to: run only this page's own script, and ask nothing of any other site.
-  const csp = (html) => `default-src 'none'; script-src 'sha256-${createHash('sha256').update(html.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64')}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`;
-  const pageCsp = csp(page), homeCsp = csp(home).replace('img-src', "img-src 'self'");   // the script is the same with the choice or without
-  const start = requests ? home : home.replace(/ *<!--ask-->[\s\S]*?<!--\/ask-->\n/g, '');
+  const pageCsp = rule(page), homeCsp = rule(start).replace('img-src', "img-src 'self'");
   // Given a page and its rule, sends the page. A link's preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
   const html = (req, res, text, policy) => {
     const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
@@ -303,6 +290,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
 
   // Given a request, does what it asks for and answers it. Everything a page, a panel or a connector can do passes through here.
   async function api(req, res, path) {
+    if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'Only GET and POST are answered here.' });
     const me = whoIs(req);
     if (me?.kind === 'ai' && !FOR_AI[req.method]?.test(path)) return send(res, 403, { error: 'An AI may not do this. Its owner can, on the chat page.' });
     const [, , what, id, verb] = path.split('/');

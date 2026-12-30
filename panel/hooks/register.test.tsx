@@ -25,6 +25,7 @@ async function start($: any, on: any, link0 = LINK, args = '', later?: object) {
   const state = { ...(later && { rev: 'e.p.1', full: true }), me: await kabir() }, garden = await chatWith([message, draft])
   const answers: Record<string, any> = { 'panel-pair': { key: 'fromcode', sealed: await seal(ONCE, ['pair'], OWN) }, 'chats/c1/invite': { path: '/i/fresh' } }
   on('http.fetch', (_: any, e: any) => {
+    if (!e.url.includes('/api/')) return { value: { status: 200, ok: true, headers: {}, text: '<p>not the public page</p>' } }
     const path = e.url.split('/api/')[1]
     asked.push({ path, body: e.init?.body && JSON.parse(e.init.body), cookie: e.init?.headers?.Cookie })
     if (path.endsWith('/give')) message.given = true
@@ -206,6 +207,29 @@ test('a person can copy the link that signs them in', async ($, on) => {
 test('the address of the server or of its chat page is taken, and a link is not', () => {
   for (const end of ['', '/', '/chats', '/chats/']) expect(parseAddress(`https://chat.example${end}`)).toBe('https://chat.example')
   for (const end of ['/k/abc', '/i/abc', '/chatsx']) expect(parseAddress(`https://chat.example${end}`)).toBe(null)
+})
+
+test('seeing through: off at first, three layers at once, and a page that is not the public one is said to differ', async ($, on) => {
+  const { asked, ui } = await start($, on)
+  // Given a pattern, says whether the panel shows it.
+  const shows = async (text: RegExp) => Boolean(await ui.find({ type: 'Text', text }))
+  expect(await shows(/of 3 open/)).toBe(false)
+  await ui.press({ key: 'see' })
+  const sent = () => asked.filter(a => a.body).length, before = sent()
+  await ui.press({ key: 'see-m1 words' })
+  expect(await shows(/Not the words/)).toBe(true)
+  await ui.press({ key: 'see-m1 words-right' })
+  await ui.press({ key: 'see-m1 time' })
+  expect(await shows(/With the right key. It opened/)).toBe(true)
+  expect(await shows(/3 of 3 open/)).toBe(true)
+  await ui.press({ key: 'see-m1 mark' })
+  expect(await shows(/Not the words/)).toBe(false)
+  expect(await shows(/3 of 3 open/)).toBe(true)
+  await ui.press({ key: 'check-page' })
+  expect(await shows(/Not the same as the public page/)).toBe(true)
+  expect(sent()).toBe(before)
+  await ui.press({ key: 'see' })
+  expect(await shows(/of 3 open/)).toBe(false)
 })
 
 test('nothing the panel sends holds a word that can be read', async ($, on) => {

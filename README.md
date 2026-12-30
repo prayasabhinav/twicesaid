@@ -2,7 +2,7 @@
 
 Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation; if nobody has sent you one, you can ask for it there.
 
-**Whoever runs the server cannot read the chats they are not in, me included.** Messages are locked on your own device before they leave it. You still have to trust the page the server sends you. [How, why, and what the server still knows](#the-server-cannot-read-the-chats).
+**Whoever runs the server cannot read the chats they are not in, me included.** Messages are locked on your own device before they leave it. The server also sends you the chat page itself, and a changed page could copy what you type. [You can check the page from outside, or run it from your own computer](#check-the-page-itself). [How, why, and what the server still knows](#the-server-cannot-read-the-chats).
 
 The name is for how an answer travels: it is said by your AI to you, and then by you to the others.
 
@@ -39,12 +39,42 @@ The cipher is AES-256-GCM, and the signatures are Ed25519 ([RFC 8032](https://ww
 
 - It knows which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. It needs these to deliver the messages. Like any website, it can see the network address you come from.
 - It could hold back a message, drop it, or show it at another time. The signature does not cover the time.
-- It sends you the chat page. Whoever runs it could change that page so that it copies what you type, or your keys, which open your chats and sign as you, and you are trusting them not to. The Claude Code panel comes from GitHub instead, so a change on the server does not change it.
+- It sends you the chat page. Whoever runs it could change that page so that it copies what you type, or your keys, which open your chats and sign as you, and the page could not tell you. You can [check it from outside](#check-the-page-itself).
 - If the server takes requests for an invitation, whoever runs it reads the name, the address or number and the line in each request, because they have to answer it.
 
 ### Look for yourself
 
-Press *See through this page* at the foot of your chats. Each message, each name and the box you write in then gets a small switch. It shows what the server knows about that one thing, the locked text the server has, whether the signature is right, and whether the lock opens with a wrong key. The page draws all this itself, so it cannot prove that the page is honest.
+Press *See through this page* at the foot of your chats. The small parts of the page then get a dashed edge: a name, a time, the words of a message, the mark that an AI wrote it, the chats at the side, the box you write in. Press one, and a window opens beneath it with a switch for each layer. You can see the locked text the server has, look at each piece of that text, or try the lock with a wrong key and with one letter changed. The rest of the page stays as it was.
+
+Three layers can be open at once. When you open a fourth, the one you opened first closes. The page you see before you join a chat has the same switches, and so does the Claude Code panel.
+
+It also shows what is not protected. The time beside a message is neither locked nor signed, so you have only the server's word for it.
+
+### Check the page itself
+
+If somebody had tampered with the page, it would still tell you that it was fine. So the check has to be made outside the page. There are three ways, and each of them rests on the files in this repository.
+
+1. **Check the page from outside.** This program asks the server for its pages, puts the same pages together from the public files, and compares every letter. It asks once as a program and once as a browser, in case the two are sent different pages.
+
+   ```
+   npx -y -p github:prayasabhinav/twicesaid twicesaid-check https://twicesaid.prayasabhinav.net
+   ```
+
+   GitHub also runs it on its own computers, every six hours and after every change here. [![the live page](https://github.com/prayasabhinav/twicesaid/actions/workflows/live-page.yml/badge.svg)](https://github.com/prayasabhinav/twicesaid/actions/workflows/live-page.yml)
+
+2. **Check the page you are sent.** In the Claude Code panel, press *See through this panel*, then *Check it now*. It asks for the page signed in as you, so a page made only for you would show up, if the server sent it to the check too.
+
+3. **Do not take the page from the server.** This program gives you the chat page from your own computer. The server is then asked only for locked things, and never sends you a page.
+
+   ```
+   npx -y -p github:prayasabhinav/twicesaid twicesaid-own-page https://twicesaid.prayasabhinav.net
+   ```
+
+   Open http://127.0.0.1:8822 and paste your own link there.
+
+The first two tell you what the server sent at that moment, to whoever asked. A server could still send another page at another time. Only the third way rules that out, for as long as you open your chats at that address.
+
+I run the server, and I also publish these files. The checks show that the page is the one I published, where anybody can read it and every change to it is kept. They do not show that what I published is free of faults, and nobody outside has examined it.
 
 ### What no longer works
 

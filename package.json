@@ -1,11 +1,17 @@
 {
   "name": "twicesaid",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "A group chat for people who each use their own AI. This is the connector for a person's own AI, which runs on their computer.",
   "license": "MIT",
   "type": "module",
-  "bin": "connector.mjs",
-  "files": ["connector.mjs", "client.mjs", "words.mjs"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "twicesaid": "connector.mjs",
+    "twicesaid-check": "check.mjs",
+    "twicesaid-own-page": "own-page.mjs"
+  },
+  "files": ["connector.mjs", "client.mjs", "words.mjs", "page.mjs", "check.mjs", "own-page.mjs", "public/index.html", "public/home.html", "public/fonts", "vendor"],
+  "engines": {
+    "node": ">=20"
+  },
   "repository": "github:prayasabhinav/twicesaid"
 }

@@ -4,10 +4,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { isKey, locksFor, pairWith, useCipher } from './client.js'
+import { AT_ONCE, beneath, beneathName, isKey, locksFor, pairWith, turn, useCipher } from './client.js'
 import { gcm } from './noble/aes.js'
 import { getPublicKeyAsync, signAsync, verifyAsync } from './vendor/noble-ed25519-3.3.0.js'
-import type { Chat, Hold, Invited, Message, Offer, View } from '../types'
+import { PAGE_NUMBER } from './page-number.js'
+import type { Chat, Hold, Invited, Message, Offer, Through, View } from '../types'
 
 // A mod is given neither AES nor signatures by Claude Code. They come from @noble/ciphers 2.5.0, in noble/, and @noble/ed25519 3.3.0, in vendor/, both unchanged.
 // zip215: false asks for the check exactly as RFC 8032 has it.
@@ -33,6 +34,10 @@ const invited = atom({ plugin: 'twicesaid', key: 'invited' } as const, NOBODY, {
 const lastAsked = atom({ plugin: 'twicesaid', key: 'asked' } as const, '', { shape: 'asked-1' })
 const offered = atom({ plugin: 'twicesaid', key: 'offered' } as const, NO_OFFER, { shape: 'offer-1' })
 const leaving = atom({ plugin: 'twicesaid', key: 'leaving' } as const, false, { shape: 'leaving-1' })
+// Seeing through, off until asked for. The second one only counts the answers that have come in, so that the pane is drawn again when one does.
+const SHUT: Through = { isOn: false, open: [] }
+const through = atom({ plugin: 'twicesaid', key: 'through' } as const, SHUT, { shape: 'through-1' })
+const answers = atom({ plugin: 'twicesaid', key: 'tried' } as const, 0, { shape: 'tried-1' })
 const hold = atom({ plugin: 'twicesaid', key: 'hold' } as const, FREE, { shape: 'hold-1' })
 
 const WRITE = 'mcp__twicesaid__write_message'
@@ -81,7 +86,38 @@ async function call($: EngineInterface, path: string, body?: object) {
   if (locks?.id !== id) locks = { id, ask: locksFor((path: string, body?: object) => ask($, path, body, link), link.own) }
   return locks.ask(path, body)
 }
-let locks: { id: string; ask: (path: string, body?: object) => Promise<any> } | undefined
+type Held = { chats: Map<string, { name: string; names: Map<string, string>; messages: Map<string, string> }> }
+type Ask = ((path: string, body?: object) => Promise<any>) & { held: Held; tries: (chatId: string, m: Message) => Promise<object> }
+let locks: { id: string; ask: Ask } | undefined
+
+// ---------- seeing through ----------
+
+type Layer = [layer: string, name: string, says: string, isLong?: boolean]
+const tried = new Map<string, object>()   // a locked message, and what came of trying its lock
+let pageSays = ''   // what came of checking the server's page
+
+// Given a message, tries its lock if that has not been done yet, and has the pane drawn again with what came of it.
+function tryLock($: EngineInterface, chat: Chat, m: Message, sealed: string) {
+  if (tried.has(sealed)) return
+  void locks!.ask.tries(chat.id, m).then(async found => { tried.set(sealed, found); await update($, answers, n => n + 1) })
+}
+// Asks the server for its chat page, as this person, and holds it against the number that came with this panel from GitHub. The server had no part in that number.
+// The panel is not a page of the server's, so a page that lies cannot make it lie.
+async function checkPage($: EngineInterface) {
+  const link = (await held($))!
+  try {
+    const { status, text } = await $.http.fetch(`${link.at}/chats`, { headers: { Cookie: `key=${link.key}`, Accept: 'text/html' }, redirect: 'manual' })
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.replaceAll(link.at, '__ORIGIN__'))))
+    const number = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+    pageSays = status === 200 && number === PAGE_NUMBER
+      ? 'The same, letter by letter, as the public page this panel was made with. The server sent it to you just now, signed in as yourself. It does not show what is sent to somebody else, or at another time.'
+      : 'Not the same as the public page this panel was made with. The server may be running an older or a newer version: update the panel and look again. If it still differs, do not type in that page.'
+  } catch { pageSays = 'The server cannot be reached just now.' }
+  await update($, answers, n => n + 1)
+}
+// Given one thing's id and its layers, turns a layer on or off. With no layer it opens the first, or closes the thing.
+const press = ($: EngineInterface, id: string, layer: string, isWhole = false) =>
+  update($, through, t => ({ ...t, open: isWhole && t.open.some(o => o.id === id) ? t.open.filter(o => o.id !== id) : turn(t.open, id, layer, Date.now()) }))
 
 async function ask($: EngineInterface, path: string, body: object | undefined, link: { at: string; key: string }) {
   const answer = await $.http.fetch(`${link.at}/api/${path}`, {
@@ -319,6 +355,49 @@ export const register: Register = on => {
       )
     }
 
+    const seen = await read($, through)
+    await read($, answers)
+    // Given an instant, gives back the clock's time with its seconds.
+    const second = (at: number) => new Date(at).toLocaleTimeString('en-GB')
+    // Given a thing's id, the word on its switch and its layers, gives back the switch.
+    const eye = (id: string, name: string, layers: Layer[]) => <Button key={`see-${id}`} plain label={`${seen.open.some(o => o.id === id) ? '▾' : '▸'} ${name}`} onPress={() => press($, id, layers[0]![0], true)} />
+    // Given the same, gives back its window if a layer of it is on.
+    const glass = (id: string, layers: Layer[]) => {
+      const mine = seen.open.filter(o => o.id === id)
+      if (!mine.length) return null
+      return (
+        <Box flexDirection="column" borderStyle="round" borderColor="suggestion" paddingX={1}>
+          <Box flexWrap="wrap" columnGap={1}>
+            {layers.map(([layer, name]) => <Button key={`see-${id}-${layer}`} plain label={`${mine.some(o => o.layer === layer) ? '●' : '○'} ${name}`} onPress={() => press($, id, layer)} />)}
+          </Box>
+          {layers.filter(([layer]) => mine.some(o => o.layer === layer)).map(([layer, name, says, isLong]) => {
+            const one = mine.find(o => o.layer === layer)!
+            return (
+              <Box flexDirection="column">
+                <Text dimColor>{name}, opened {second(one.at)}{seen.open.length === AT_ONCE && seen.open[0] === one ? ', next to close' : ''}</Text>
+                <Text>{clean(isLong && says.length > 200 ? `${says.slice(0, 200)}… (the first 200 of ${says.length} characters)` : says)}</Text>
+              </Box>
+            )
+          })}
+        </Box>
+      )
+    }
+    // Given things to see through, gives back their switches in a row, and beneath it the windows that are open. Gives back nothing while seeing through is off.
+    const things = (all: [id: string, name: string, layers: Layer[]][]) => seen.isOn && (
+      <Box flexDirection="column">
+        <Box flexWrap="wrap" columnGap={2}>{all.map(([id, name, layers]) => eye(id, name, layers))}</Box>
+        {all.map(([id, , layers]) => glass(id, layers))}
+      </Box>
+    )
+    // Given a message, gives back the switches for its parts. The locked things are in memory only, so right after a start there are none for a moment.
+    const parts = (chat: Chat, m: Message) => {
+      const inside = locks?.ask.held.chats.get(chat.id), sealed = inside?.messages.get(m.id)
+      if (!seen.isOn || !inside || !sealed) return null
+      if (seen.open.some(o => o.id.startsWith(`${m.id} `))) tryLock($, chat, m, sealed)
+      const layers = beneath(m, sealed, tried.get(sealed)) as Record<'words' | 'time' | 'mark' | 'missed', Layer[]>, name = inside.names.get(m.sender)
+      return things([[`${m.id} words`, 'words', layers.words], ...(name ? [[`${m.id} name`, 'name', beneathName(name, m.sender)] as [string, string, Layer[]]] : []), [`${m.id} time`, 'time', layers.time],
+        ...(m.byAI ? [[`${m.id} mark`, 'AI', layers.mark] as [string, string, Layer[]]] : []), ...(m.missed.length ? [[`${m.id} missed`, 'did not go to', layers.missed] as [string, string, Layer[]]] : [])])
+    }
     const pick = await read($, chosen)
     const chat = v.chats.find(c => c.id === pick) ?? v.chats[0]
     const offer = await read($, offered)
@@ -336,7 +415,7 @@ export const register: Register = on => {
         {chat && <Text dimColor>With {chat.members.join(', ') || 'nobody yet'}</Text>}
         {chat && (
           <Box flexDirection="column" gap={1} overflowY="scroll">
-            {chat.messages.slice(-60).map(m => m.notice ? <Text dimColor>{clean(m.text)}</Text> : (
+            {chat.messages.slice(-60).map(m => m.notice ? <Box flexDirection="column"><Text dimColor>{clean(m.text)}</Text>{parts(chat, m)}</Box> : (
               <Box flexDirection="column">
                 <Text bold>{who(m)}{m.draft ? ', a draft only you can see' : ''}</Text>
                 {m.turns ? m.turns.map(t => (
@@ -358,6 +437,7 @@ export const register: Register = on => {
                 )}
                 {!m.mine && !m.given && !chat.stopped && <Button key={`give-${m.id}`} label="Send to Claude" onPress={() => sendToClaude($, chat, m)} />}
                 {!m.mine && m.given && <Text dimColor>Sent to Claude</Text>}
+                {parts(chat, m)}
               </Box>
             ))}
           </Box>
@@ -390,6 +470,17 @@ export const register: Register = on => {
             $.ui.toast((error as Error).message)
           }
         }} />
+        {seen.isOn && <Text dimColor>{seen.open.length} of {AT_ONCE} open.{seen.open.length === AT_ONCE ? ` The next one closes the one from ${second(seen.open[0]!.at)}.` : ''}</Text>}
+        {things([
+          ...(chat && locks?.ask.held.chats.get(chat.id)?.name ? [[`name ${chat.id}`, 'the chat’s name', beneathName(locks.ask.held.chats.get(chat.id)!.name, chat.id, true)] as [string, string, Layer[]]] : []),
+          ['page', 'the server’s page', [['why', 'Why look', 'A page cannot prove that it is honest, because the server sends it. This panel came from GitHub instead, so it can look at the page from outside. Press Check it now below.'], ['found', 'What was found', pageSays || 'Not checked yet.']]],
+        ])}
+        {seen.isOn && <Button key="check-page" label="Check it now" onPress={async () => {
+          pageSays = 'Looking now.'
+          await update($, through, t => t.open.some(o => o.id === 'page' && o.layer === 'found') ? t : { ...t, open: turn(t.open, 'page', 'found', Date.now()) })
+          await checkPage($)
+        }} />}
+        <Button key="see" plain dimColor label={seen.isOn ? 'Done seeing through' : 'See through this panel'} onPress={() => update($, through, t => (t.isOn ? SHUT : { ...SHUT, isOn: true }))} />
         {chat && <Button key="stop" plain dimColor label={chat.stopped ? 'Messages are stopped. Start them again' : 'Stop messages'} onPress={() => act($, `chats/${chat.id}/stop`, { stopped: !chat.stopped })} />}
         <Button key="mine" plain dimColor label="Copy my own link" onPress={async press => {
           const link = (await held($))!

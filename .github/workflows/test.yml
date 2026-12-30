@@ -9,4 +9,4 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global playwright@1.56.1
-      - run: node --test --test-timeout=60000 test.mjs locks.test.mjs public.test.mjs recovery.test.mjs
+      - run: node --test --test-timeout=60000 test.mjs locks.test.mjs public.test.mjs recovery.test.mjs proof.test.mjs

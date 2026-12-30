@@ -12,6 +12,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Two large quotation marks. The first says: said by your AI, to you. The second says: said by you, to the others.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="server" content="__ORIGIN__">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -18 90 90'%3E%3Cg stroke='%2300087a' stroke-width='7' stroke-linejoin='round'%3E%3Cpath fill='%23fff899' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3Cpath fill='%2300087a' transform='translate(46)' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 @font-face { font-family: 'Gabarito'; src: url(/fonts/gabarito.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
@@ -58,14 +59,14 @@ ol.steps li > * + * { margin-top: 8px; }
 /* the mark: a closing quotation, said once by the AI and once by its person */
 .word::before { content: ''; display: inline-block; width: 1.4em; height: .95em; margin-right: .4em; vertical-align: -.1em; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 88 60'%3E%3Cg stroke='%2300087a' stroke-width='5' stroke-linejoin='round'%3E%3Cpath fill='%23fff899' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3Cpath fill='%2300087a' transform='translate(46)' d='M10 0H26A10 10 0 0 1 36 10V24C36 40 26 50 10 54V42C17 40 21 37 22 32H10A10 10 0 0 1 0 22V10A10 10 0 0 1 10 0Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 #list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px 14px calc(14px + env(safe-area-inset-bottom)) calc(var(--pad) - 14px); }
-#list button { display: block; flex: none; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: none; font-weight: 400; }
-#list button:hover { background: var(--rule); }
-#list b, #list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-#list b { font-size: 17px; }
-#list span { color: var(--soft); }
-#list button[aria-current="true"] { background: var(--navy); color: var(--white); }
-#list button[aria-current="true"] span { color: color-mix(in srgb, var(--white) 80%, var(--navy)); }
-#list em { font-style: normal; font-weight: 600; font-size: 13px; background: var(--salmon); color: var(--ink); border-radius: 6px; padding: 1px 8px; display: inline-block; margin-top: 4px; }
+#list > button { display: block; flex: none; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: none; font-weight: 400; }
+#list > button:hover { background: var(--rule); }
+#list > button b, #list > button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+#list > button b { font-size: 17px; }
+#list > button span { color: var(--soft); }
+#list > button[aria-current="true"] { background: var(--navy); color: var(--white); }
+#list > button[aria-current="true"] span { color: color-mix(in srgb, var(--white) 80%, var(--navy)); }
+#list > button em { font-style: normal; font-weight: 600; font-size: 13px; background: var(--salmon); color: var(--ink); border-radius: 6px; padding: 1px 8px; display: inline-block; margin-top: 4px; }
 #main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--white); border: solid var(--rule); border-width: 1.5px 0 0 1.5px; border-radius: 28px 0 0 0; overflow: hidden; }
 /* nobody has a list before the first chat, and the first page is laid out as the start page is */
 #app.none #list { display: none; }
@@ -195,8 +196,19 @@ details > * + * { margin-top: 10px; }
 #main, #list { grid-row: 2; }
 #see { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
 #see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
-.eye { grid-column: 2; justify-self: start; min-height: 28px; margin-top: 4px; padding: 2px 10px; border: 1.5px dashed var(--navy); border-radius: 14px; background: none; color: var(--navy); font-size: 13px; }
-.eye[aria-expanded="true"] { border-style: solid; }
+.thin { cursor: pointer; outline: 1.5px dashed var(--navy); outline-offset: 2px; border-radius: 4px; }
+.thin[aria-expanded="true"] { outline-style: solid; background: #dfe3fb; }
+.thin:focus-visible { outline-width: 3px; }
+.eye { display: inline-block; margin: 6px 10px 6px 2px; padding: 3px 9px; font-size: 13px; color: var(--navy); }
+.strip-seen { flex: none; max-height: 50%; overflow-y: auto; }
+.row-seen { padding: 0 12px 8px; }
+
+.who .thin { outline-offset: 0; }
+.opened { font-weight: 400; color: var(--soft); }
+.says { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.see-front { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--soft); }
+.see-front .glass { flex: 1 1 100%; }
+#see .glass { flex: 1 1 100%; max-width: 720px; max-height: 45dvh; overflow-y: auto; margin: 8px 0; }
 .glass { grid-column: 2; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #dfe3fb; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
 .glass .layers { display: flex; flex-wrap: wrap; gap: 4px; }
 .glass .layers button { min-height: 32px; padding: 4px 11px; border-radius: 16px; border-color: transparent; font-size: 13px; }
@@ -206,9 +218,6 @@ details > * + * { margin-top: 10px; }
 .held { font: 13px/1.5 var(--mono); color: var(--navy); overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; word-break: break-all; }
 .held.lines { word-break: normal; }
 .held.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.tries { list-style: none; padding: 0; margin: 0 0 6px; }
-.tries li { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
-.tries b { text-align: right; }
 #name-seen, #page-seen { flex: none; max-height: 50%; overflow-y: auto; padding: 4px clamp(14px, 4vw, 32px) 8px; border-bottom: 1px solid var(--rule); }
 #box-seen { margin-bottom: 8px; max-height: 40dvh; overflow-y: auto; }
 .people .glass { flex-basis: 100%; }
@@ -240,7 +249,7 @@ dialog .qr { width: 100%; }
   </header>
   <nav id="list" aria-label="Your chats"></nav>
   <main id="main">
-    <div id="page-seen" hidden></div>
+    <div id="page-seen" class="strip-seen" hidden></div>
     <div id="panel"></div>
     <section id="chat">
       <header id="top">
@@ -249,7 +258,7 @@ dialog .qr { width: 100%; }
         <button id="invite" class="small">Invite</button>
         <button id="more" class="small">More</button>
       </header>
-      <div id="name-seen" hidden></div>
+      <div id="name-seen" class="strip-seen" hidden></div>
       <div id="offer" class="strip"><span>See how you and your AI work here, in three pictures.</span><span class="row"><button id="offer-show" class="small">Show me</button><button id="offer-skip" class="text">Skip</button></span></div>
       <div id="keep" class="strip"><span>To get back in later, send yourself your link.</span><span class="row"><button id="keep-send" class="small">Send it to myself</button><button id="keep-no" class="text">Not now</button></span></div>
       <div class="strip"><span id="ai-state"></span><button id="ai-connect" class="text"></button></div>
@@ -261,7 +270,7 @@ dialog .qr { width: 100%; }
         <div class="row"><button class="cross">Make it a draft</button><button type="button" id="paste-more" class="small">Add the next question</button><button type="button" id="paste-no" class="text">Cancel</button></div>
       </form>
       <div id="composer">
-        <div id="box-seen" hidden></div>
+        <div id="box-seen" class="strip-seen" hidden></div>
         <form id="write"><textarea id="box" rows="1" maxlength="7000" placeholder="Write a message" aria-label="Message"></textarea><button class="go">Send</button></form>
         <div><button type="button" id="answer" class="text">Paste my AI’s answer</button></div>
       </div>
@@ -308,12 +317,14 @@ dialog .qr { width: 100%; }
 <div id="toast" role="status" hidden></div>
 <script>
 /*QR*/
-const { locksFor, isKey } = (() => {
+const { locksFor, isKey, turn, AT_ONCE, beneath, beneathName } = (() => {
 /*CLIENT*/
-return { locksFor, isKey };
+return { locksFor, isKey, turn, AT_ONCE, beneath, beneathName };
 })();
 /*SHARED*/
 const $ = (id) => document.getElementById(id);
+// The chat server's address, for links. The page may have come from somewhere else: own-page.mjs gives it out from the person's own computer.
+const AT = document.querySelector('meta[name=server]').content;
 // Everything that comes from a person is put on the page as text, never as markup.
 function h(tag, props, ...kids) {
   const el = Object.assign(document.createElement(tag), props);
@@ -492,7 +503,7 @@ async function invitation(token) {
   if (invite.member) return enter(invite.chatId);
   const join = async (name) => {
     const out = await call(`invite/${token}`, { name });
-    if (out.ownLink) { ownLink = location.origin + out.ownLink; try { sessionStorage.setItem('keep', '1'); sessionStorage.setItem('offer-how', '1'); } catch {} }
+    if (out.ownLink) { ownLink = AT + out.ownLink; try { sessionStorage.setItem('keep', '1'); sessionStorage.setItem('offer-how', '1'); } catch {} }
     await enter(out.chatId);
   };
   let joining;
@@ -500,15 +511,23 @@ async function invitation(token) {
     const error = h('p', { className: 'error', role: 'alert' });
     joining = [h('p', {}, `You will join as ${invite.you}.`), button('Join', () => join(invite.you).catch((e) => (error.textContent = e.message)), 'go'), error];
   } else joining = oneField('Your name', 'Your name', 'Join', join);
-  front(
-    h('h1', {}, `${invite.from} invites you to “${invite.chat}”`),
-    h('p', {}, 'Work together while each of you stays in your own AI.'),
-    invite.askPrompt ? h('p', {}, 'In this chat, an answer from your AI is sent together with what you asked it.') : null,
-    joining,
-    h('p', { className: 'small-print' }, 'The others here see what you write. It is locked on your device, so whoever runs this server cannot read it. They can see who is in the chat and when each message was sent.'),
-    h('p', { className: 'small-print' }, 'Your AI answers only to you. It sees no message here until you press a button on one, and nothing from it is sent until you press Send.'),
-    h('p', { className: 'small-print' }, 'To say no, close this page. You can leave a chat at any time.'),
-    how([1], { still: true }));
+  const picture = how([1], { still: true });
+  // Draws the page. While seeing through, the two names, the promise and the link are switches too.
+  draw = () => {
+    const from = h('span', {}, invite.from), chat = h('span', {}, `“${invite.chat}”`), held = call.held.chats.get(invite.chatId);
+    const promise = h('p', { className: 'small-print' }, 'The others here see what you write. It is locked on your device, so whoever runs this server cannot read it. They can see who is in the chat and when each message was sent.');
+    const heading = h('h1', {}, from, ' invites you to ', chat);
+    front(heading, thin('from', from, () => beneathName(held.names.get(invite.fromId), invite.fromId)), thin('chat', chat, () => beneathName(held.name, invite.chatId, true)),
+      h('p', {}, 'Work together while each of you stays in your own AI.'),
+      invite.askPrompt ? h('p', {}, 'In this chat, an answer from your AI is sent together with what you asked it.') : null,
+      joining,
+      promise, thin('promise', promise, () => [lockingCode(false), ['sees', 'What it does see', 'That this link was opened, and the address of your device. When you join: that somebody new is in the chat, and from then on when you write and how much.']]),
+      seeing && h('div', {}, eye('link', 'The link you opened', () => [['sent', 'What the server was sent', `${AT}/i/${token.split('#')[0]}`], ['kept', 'What stayed here', `The ${token.split('#')[1].length} letters after the #. They are the key to this chat, and your browser does not send them. Anybody you pass the whole link to can use it.`]])),
+      h('p', { className: 'small-print' }, 'Your AI answers only to you. It sees no message here until you press a button on one, and nothing from it is sent until you press Send.'),
+      h('p', { className: 'small-print' }, 'To say no, close this page. You can leave a chat at any time.'),
+      h('div', { className: 'see-front' }, seeLine()), picture);
+  };
+  draw();
 }
 
 // Signed in, and without the key: another browser has it, or the person's own link.
@@ -530,7 +549,12 @@ async function start() {
     if (e.status === 'locked') return lostKey();
     return front(h('h1', {}, e.status === 401 ? 'Open your link' : 'Something is wrong'),
       h('p', {}, e.status === 401 ? 'This browser does not know you. Open the invitation somebody sent you, or your own link.' : e.message),
-      e.status === 401 && h('p', {}, h('a', { href: '/' }, 'What Twicesaid is, and where to start.')));
+      e.status === 401 && oneField('Your link', `${AT}/…`, 'Open it', async (typed) => {
+        const [, path] = new RegExp(`^${AT.replaceAll('.', '\\.')}(/(?:k|i|in)/[\\w-]+(?:#[\\w-]{43})?)$`).exec(typed.trim()) ?? [];
+        if (!path) throw new Error('That is not a whole link to this chat server.');
+        location.href = path;
+      }, 400),
+      e.status === 401 && h('p', {}, h('a', { href: AT }, 'What Twicesaid is, and where to start.')));
   }
   if (!state.me.name) return front(h('h1', {}, 'What should others call you?'), oneField('Your name', 'Your name', 'Continue', async (name) => { await call('me', { name }); await start(); }));
   // The mail that says somebody is asking leads straight to them. Opened again later, the page starts as usual.
@@ -586,6 +610,7 @@ function go(to, chatId = current) {
   if (chatId !== current) closePaste();
   current = chatId;
   view = to;
+  through = [];   // what was seen through belongs to the page that is left
   shown = '';
   leaving = false;
   deleting = null;
@@ -633,7 +658,7 @@ function entry(m, chat) {
   const name = m.mine ? state.me.name : m.from;
   return h('article', { className: `msg${m.byAI ? ' ai' : ''}${m.mine ? ' mine' : ''}${m.draft ? ' draft' : ''}${fresh ? ' fresh' : ''}` },
     h('div', { className: 'face', ariaHidden: 'true' }, [...name][0].toUpperCase()),
-    h('div', { className: 'who' }, h('b', {}, m.mine ? 'You' : m.from), !m.mine && compared.has(m.sender) && h('span', { className: 'same', title: 'You have compared codes with this person.' }, ' ✓'), ` ${when(m.at)}`),
+    h('div', { className: 'who' }, h('b', {}, m.mine ? 'You' : m.from), !m.mine && compared.has(m.sender) && h('span', { className: 'same', title: 'You have compared codes with this person.' }, ' ✓'), ' ', h('span', { className: 'at' }, when(m.at))),
     m.byAI ? h('div', { className: 'card' }, h('div', { className: 'label' }, m.draft ? 'My AI, a draft only you can see' : who(m)), inside(m))
       : h('div', { className: 'text' }, m.text),
     m.missed.length ? h('div', { className: 'missed' }, `Did not reach ${list(m.missed)}, who stopped messages.`) : null,
@@ -642,12 +667,10 @@ function entry(m, chat) {
 
 // ---------- seeing through ----------
 
-// Off until the person turns it on, and off again when the page is opened. The page itself stays as it is. Each thing only gets a small switch of its own,
-// and the thing that is switched opens a window with more switches in it, one for each layer below the surface.
-let seeing = false;
-const windows = new Map(), unfolded = new Set(), tried = new Map();   // the open windows and the layers that are on in each; long things shown whole; locks tried
-const NAMES = { known: 'What the server knows', held: 'What the server has', signed: 'Who signed it', tried: 'Does the lock hold', code: 'The code',
-  leaves: 'What would leave', bare: 'If there were no lock', page: 'What the server can read here' };
+// Off until the person turns it on, and off again when the page is opened. The page keeps its look and its places. Each small part of it only gets a dashed edge, and can be pressed.
+// The part that was pressed opens a window beneath it, with a switch for each layer under the surface. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
+let seeing = false, through = [], draw = render;   // through: each layer that is on, and when it was opened. draw: draws whichever page is being shown
+const unfolded = new Set(), tried = new Map();   // long things shown whole; what came of trying a lock
 const PAGES = {
   details: 'Who is in the chat, who started it, whether it asks for prompts, and whether you have stopped messages. The ticks beside the codes are kept in this browser only.',
   share: 'That the chat has a link, and the part of the link before the #. The part after the # is the key to the chat, and it is not sent to the server.',
@@ -655,22 +678,54 @@ const PAGES = {
   requests: 'Everything. Whoever asked wrote to you before they had a key.',
   start: 'That you started a chat. The name you give it is locked before it is sent.',
 };
-// Given a name for a thing and what gives its layers, gives back its switch, and its window if that is open. Each layer is a list of what to show for it.
-function eye(id, layersOf) {
-  const on = windows.get(id);
-  // Given a change to make, makes it and draws the page again.
-  const change = (work) => () => { work(); render(); };
-  const it = button(on ? 'Close' : 'See through', change(() => (on ? windows.delete(id) : windows.set(id, new Set()))), 'eye');
-  it.ariaExpanded = String(!!on);
-  if (!on) return [it];
-  const layers = layersOf();
-  return [it, h('div', { className: 'glass' },
-    h('div', { className: 'layers' }, Object.keys(layers).map((name) => h('button', { type: 'button', ariaPressed: String(on.has(name)), onclick: change(() => (on.has(name) ? on.delete(name) : on.add(name))) }, NAMES[name]))),
-    Object.keys(layers).filter((name) => on.has(name)).map((name) => h('div', { className: 'layer' }, h('div', { className: 'part' }, NAMES[name]), layers[name])))];
+// Given an instant, gives back the clock's time with its seconds.
+const second = (at) => new Date(at).toLocaleTimeString('en-GB');
+// Given the name of what was pressed and a change to make, makes the change and draws again. What was pressed stays where it was on the screen, and stays chosen for the keyboard.
+function pressed(name, change) {
+  // Gives back what was pressed, as it is drawn now.
+  const it = () => document.querySelector(`[data-see="${CSS.escape(name)}"]`);
+  const before = it()?.getBoundingClientRect().top;
+  change();
+  draw();
+  const now = it() ?? it(name.split('|')[0]);
+  if (!now) return;
+  now.focus({ preventScroll: true });
+  const box = now.closest('#messages, #list, .strip-seen, #panel, #front');
+  if (box && before !== undefined) box.scrollTop += now.getBoundingClientRect().top - before;
+}
+// Given a name for a thing, the thing as it stands on the page, and what gives its layers, makes it a switch while seeing through is on, and gives back its window if a layer is on.
+function thin(id, el, layersOf) {
+  if (!seeing) return null;
+  const on = through.filter((o) => o.id === id), layers = layersOf();
+  // Opens the first layer, or closes every layer of this thing.
+  const flip = () => pressed(id, () => { through = on.length ? through.filter((o) => o.id !== id) : turn(through, id, layers[0][0], Date.now()); });
+  el.classList.add('thin');
+  Object.assign(el, { tabIndex: 0, ariaExpanded: String(on.length > 0), onclick: flip, onkeydown: (e) => { if (['Enter', ' '].includes(e.key) && e.target === el) { e.preventDefault(); flip(); } } });
+  el.setAttribute('role', 'button');
+  el.dataset.see = id;
+  if (!on.length) return null;
+  const oldest = through.length === AT_ONCE && through[0];
+  return h('div', { className: 'glass' },
+    h('div', { className: 'layers' }, layers.map(([layer, name]) => {
+      const it = h('button', { type: 'button', ariaPressed: String(on.some((o) => o.layer === layer)), onclick: () => pressed(`${id}|${layer}`, () => { through = turn(through, id, layer, Date.now()); }) }, name);
+      it.dataset.see = `${id}|${layer}`;
+      return it;
+    })),
+    layers.filter(([layer]) => on.some((o) => o.layer === layer)).map(([layer, name, says, isLong]) => {
+      const one = on.find((o) => o.layer === layer);
+      return h('div', { className: 'layer' }, h('div', { className: 'part' }, name, h('span', { className: 'opened' }, `, opened ${second(one.at)}${one === oldest ? ', next to close' : ''}`)),
+        isLong ? longThing(`${id} ${layer}`, says, layer === 'code' ? 'lines' : '') : h('div', { className: 'says' }, says));
+    }));
+}
+// The same for a thing that is itself a button or has no place of its own: gives back a small switch with a name on it, and its window.
+function eye(id, name, layersOf) {
+  if (!seeing) return [];
+  const it = h('span', { className: 'eye' }, name);
+  return [it, thin(id, it, layersOf)];
 }
 // Given a name for it and a long thing, shows three lines of it, and all of it once asked.
 const longThing = (id, text, kind = '') => [h('div', { className: `held ${kind}${unfolded.has(id) ? '' : ' short'}` }, text),
-  text.length > 150 && !unfolded.has(id) && button(`Show all ${text.length} characters`, () => { unfolded.add(id); render(); }, 'text')];
+  text.length > 150 && !unfolded.has(id) && button(`Show all ${text.length} characters`, () => { unfolded.add(id); draw(); }, 'text')];
 // Given the name of a function in this page, gives back the function as this page runs it, with the comment above it.
 function codeOfPage(name) {
   const lines = document.querySelector('script').textContent.split('\n'), first = lines.findIndex((l) => l.includes(`function ${name}(`));
@@ -679,34 +734,67 @@ function codeOfPage(name) {
   while (lines[to] !== '}') to++;
   return lines.slice(from, to + 1).join('\n');
 }
-// Given one way of trying a lock, whether it opened and whether it should have, gives back a line that says so.
-const triedRow = (how, didOpen, should) => h('li', {}, how, h('b', {}, didOpen ? 'It opens' : 'It does not open', didOpen !== should && '. The lock has failed'));
+// The functions that lock and sign, as this page runs them.
+const lockingCode = (isDraft) => ['code', 'The code that locks it', `${isDraft ? '' : `${codeOfPage('sealSigned')}\n\n`}${codeOfPage('seal')}`, true];
 
-// Given a message and the layers that are on, gives back what is under its surface.
+// Given a message, gives back the layers under each part of it. The lock is tried the first time one of them is looked at.
 function messageLayers(m, chat) {
-  const sealed = call.held.chats.get(chat.id).messages.get(m.id), on = windows.get(m.id), found = tried.get(sealed);
-  if (!found && (on.has('signed') || on.has('tried'))) call.tries(chat.id, m).then((all) => { tried.set(sealed, all); render(); });
-  const known = [`It was written by the person it knows as ${m.sender}, on ${new Date(m.at).toLocaleString('en-GB')}.`, m.byAI && 'It is marked as an AI’s words.', m.draft && 'It has not been sent.', m.notice && 'It is a notice.',
-    m.given && 'You passed it to your AI.', m.read && 'Your AI has read it.', m.missed.length > 0 && `It did not reach ${m.missed.length} who had stopped messages.`, `Locked, it is ${sealed.length} characters long. The server also sees your device’s address.`];
-  return {
-    known: known.filter(Boolean).join(' '),
-    held: longThing(m.id, sealed),
-    signed: m.draft ? 'Nobody yet. A message is signed when it is sent.' : found && [`${found.signed ? 'The signature is right. It was made with the key of' : 'Do not trust this message. The signature was not made with the key of'} the person known as ${m.sender}.`, longThing(`${m.id} signature`, found.signature)],
-    tried: found && [h('ul', { className: 'tries' }, triedRow('With the right key', found.rightKey, true), triedRow('With another key', found.otherKey, false), triedRow('With one letter of it changed', found.changed, false)),
-      'Your device tried this just now. This page came from the server too, so the page cannot prove that it is itself honest.'],
-    code: longThing(`${m.id} code`, `${m.draft ? '' : `${codeOfPage('sealSigned')}\n\n`}${codeOfPage('seal')}`, 'lines'),
-  };
+  const sealed = call.held.chats.get(chat.id).messages.get(m.id), found = tried.get(sealed);
+  if (!found && through.some((o) => o.id.startsWith(`${m.id} `))) call.tries(chat.id, m).then((all) => { tried.set(sealed, all); draw(); });
+  const all = beneath(m, sealed, found);
+  return { ...all, words: [...all.words, lockingCode(m.draft)] };
 }
-// Given a person in a chat, gives back the switch for their name, while seeing through is on.
-const seenPerson = (id, chat) => seeing && eye(`person ${id}`, () => ({ known: `It knows this person as ${id}. It does not know the name.`, held: longThing(`person ${id}`, call.held.chats.get(chat.id).names.get(id)) }));
+// Given a message as it stands on the page, makes its parts into switches, and puts the windows that are open beneath it.
+function seeMessage(el, m, chat) {
+  if (!seeing) return el;
+  const layers = messageLayers(m, chat), names = call.held.chats.get(chat.id).names;
+  // Given what to look for in the message, a word for that part and its layers, makes every such part a switch for one window.
+  const part = (where, name, of) => [...el.querySelectorAll(where)].map((it) => thin(`${m.id} ${name}`, it, of))[0];
+  if (m.notice) { const words = h('span', {}, ...el.childNodes); el.replaceChildren(words); el.append(...[thin(`${m.id} words`, words, () => layers.words)].filter(Boolean)); return el; }
+  el.append(...[
+    part('.who b', 'name', () => beneathName(names.get(m.sender), m.sender)),
+    part('.who .at', 'time', () => layers.time),
+    part('.label', 'mark', () => layers.mark),
+    part('.text, .asked', 'words', () => layers.words),
+    part('.missed', 'missed', () => layers.missed),
+  ].filter(Boolean));
+  return el;
+}
+// Given a person in a chat, gives back the switch for their name.
+const seenPerson = (id, chat) => eye(`person ${id}`, 'See through the name', () => beneathName(call.held.chats.get(chat.id).names.get(id), id));
+// Given a chat in the list, gives back its two switches: its name, and the last words said in it.
+function seenRow(c, last) {
+  if (!seeing) return [];
+  return [h('div', { className: 'row-seen' }, eye(`list name ${c.id}`, 'Name', () => beneathName(call.held.chats.get(c.id).name, c.id, true)),
+    last && eye(`list last ${c.id}`, 'Last words', () => [...messageLayers({ ...last, id: last.id }, c).words.slice(0, 2), ['place', 'What puts it here', 'The server gives the chats in the order they were begun. Which words are the last goes by the times it gave them.']]))];
+}
 
+// What a page can say about itself, and how to look at it from outside.
+const ITSELF = [
+  ['cannot', 'Can it prove itself', 'No. This page came from the server, and a page that had been tampered with could say everything this one says. What can be trusted has to come from somewhere else: that is what the next two are for.'],
+  ['check', 'Check it from outside', `Run this on your own computer. The program comes from GitHub, asks this server for its pages, and holds them letter by letter against the public files:\n\nnpx -y -p github:prayasabhinav/twicesaid twicesaid-check ${AT}`],
+  ['own', 'Use your own copy', `Run this, and the page comes from your own computer. The server is then asked only for locked things, and never sends you a page at all:\n\nnpx -y -p github:prayasabhinav/twicesaid twicesaid-own-page ${AT}`],
+  ['number', 'The number of its code', 'Working it out now.'],
+  ['may', 'What it may do', 'Your browser holds the page to a rule sent with it: run only the code with this number, and speak to no other server. You can read the rule in the browser’s own tools, under Network, as Content-Security-Policy.'],
+];
+if (crypto.subtle) crypto.subtle.digest('SHA-256', new TextEncoder().encode(document.querySelector('script').textContent)).then((d) => {
+  ITSELF.find(([layer]) => layer === 'number')[2] = `${btoa(String.fromCharCode(...new Uint8Array(d)))}\nThe check from outside prints a number too. They should be the same. A dishonest page could show you a false one here, so the check counts and this does not.`;
+});
+// Gives back the line at the foot of a page: what to press, how many layers are on, the switch for the page itself, and the way out.
+function seeLine() {
+  const out = button(seeing ? 'Done' : 'See through this page', () => { seeing = !seeing; through = []; unfolded.clear(); draw(); }, 'text');
+  if (!seeing) return [out];
+  const [it, glass] = eye('itself', 'This page itself', () => ITSELF);
+  return [glass, `Press anything with a dashed edge. ${through.length} of ${AT_ONCE} open.${through.length === AT_ONCE ? ` The next one closes the one from ${second(through[0].at)}.` : ''}`, it, out].filter(Boolean);
+}
 // Given the chat that is open, draws the line at the foot of the page, and the switches for the chat's name and for the other pages.
 function drawSee(chat) {
-  $('see').replaceChildren(...(seeing ? ['Choose one thing to see through.'] : []), button(seeing ? 'Done' : 'See through this page', () => { seeing = !seeing; windows.clear(); unfolded.clear(); render(); }, 'text'));
+  $('see').replaceChildren(...seeLine());
   $('name-seen').hidden = !seeing || view !== 'chat';
   $('page-seen').hidden = !seeing || !PAGES[view];
-  if (!$('name-seen').hidden) $('name-seen').replaceChildren(h('span', { className: 'small-print' }, 'The name of this chat '), ...eye(`name ${chat.id}`, () => ({ known: `It knows this chat as ${chat.id}. It does not know the name.`, held: longThing(`name ${chat.id}`, call.held.chats.get(chat.id).name) })));
-  if (!$('page-seen').hidden) $('page-seen').replaceChildren(h('span', { className: 'small-print' }, 'This page '), ...eye(`page ${view}`, () => ({ page: PAGES[view] })));
+  if (!$('name-seen').hidden) $('name-seen').replaceChildren(...[eye(`name ${chat.id}`, 'The chat’s name', () => beneathName(call.held.chats.get(chat.id).name, chat.id, true)),
+    eye(`who ${chat.id}`, 'Who is here', () => [['word', 'Who says so', 'The server does. It keeps the list of who is in the chat. It cannot put words in anybody’s mouth, because it cannot sign for them. To be sure that somebody is who you think, compare codes with them: press the name of the chat.']])].flat().filter(Boolean));
+  if (!$('page-seen').hidden) $('page-seen').replaceChildren(...eye(`page ${view}`, 'This page', () => [['page', 'What the server can read here', PAGES[view]]]).filter(Boolean));
 }
 // Draws the switch for the box a person writes in, and what its words would leave this device as. Nothing is sent by it.
 async function showBox() {
@@ -716,7 +804,7 @@ async function showBox() {
   const sealed = text.trim() && await call.wouldLeave(chat, text);
   if ($('box').value !== text || current !== chat) return;
   const empty = 'Type a word below. Nothing goes until you press Send.';
-  $('box-seen').replaceChildren(h('span', { className: 'small-print' }, 'What you write '), ...eye('box', () => ({ leaves: sealed ? longThing('box', sealed) : empty, bare: sealed ? longThing('bare', JSON.stringify({ text })) : empty })));
+  $('box-seen').replaceChildren(...eye('box', 'What you write', () => [['leaves', 'What would leave', sealed || empty, !!sealed], ['bare', 'If there were no lock', sealed ? JSON.stringify({ text }) : empty, !!sealed], ['size', 'What the size tells', sealed ? `${text.length} characters typed, ${sealed.length} sent. The size goes up in steps, so it tells only roughly how much was written.` : empty], lockingCode(false)]).filter(Boolean));
 }
 
 function aiState() {
@@ -729,6 +817,7 @@ function aiState() {
 }
 
 function render() {
+  draw = render;
   $('front').hidden = true;
   $('app').hidden = false;
   if (!state.chats.length && !['connect', 'how', 'requests'].includes(view)) view = 'start';
@@ -739,10 +828,10 @@ function render() {
   $('app').classList.toggle('first', !state.chats.length && view === 'start');
   $('new').hidden = !state.chats.length;
 
-  $('list').replaceChildren(...state.chats.map((c) => {
+  $('list').replaceChildren(...state.chats.flatMap((c) => {
     const last = c.messages.findLast((m) => !m.notice);
-    return h('button', { ariaCurrent: String(c.id === current && view !== 'list'), onclick: () => go('chat', c.id) },
-      h('b', {}, c.name), h('span', {}, last ? `${who(last)}: ${last.text}` : 'No messages yet'), c.messages.some((m) => m.draft) && h('em', {}, 'A draft waits for you'));
+    return [h('button', { ariaCurrent: String(c.id === current && view !== 'list'), onclick: () => go('chat', c.id) },
+      h('b', {}, c.name), h('span', {}, last ? `${who(last)}: ${last.text}` : 'No messages yet'), c.messages.some((m) => m.draft) && h('em', {}, 'A draft waits for you')), ...seenRow(c, last)];
   }));
 
   const waitingNow = state.requests?.filter((r) => !r.answered).length ?? 0;
@@ -769,7 +858,7 @@ function render() {
   const where = box.scrollTop;
   const point = pointer(chat);
   showBox();
-  box.replaceChildren(...chat.messages.map((m) => { const el = entry(m, chat); if (seeing) el.append(...eye(m.id, () => messageLayers(m, chat))); if (point?.id === m.id) el.append(point.el); return el; }));
+  box.replaceChildren(...chat.messages.map((m) => { const el = seeMessage(entry(m, chat), m, chat); if (point?.id === m.id) el.append(point.el); return el; }));
   if (point && !point.id) box.append(point.el);
   if (!chat.messages.length) box.append(h('p', {}, chat.members.length ? 'Nothing has been said here yet.' : chat.owner ? 'Nobody else is here yet. Press Invite to send the link.' : 'Nobody else is here.'));
   box.scrollTop = atEnd ? box.scrollHeight : where;
@@ -781,7 +870,7 @@ function render() {
 // Rebuilt only when what it shows has changed, so that a field being typed in is left alone.
 function renderPanel(chat) {
   const me = state.me;
-  const now = JSON.stringify([view, seeing, [...windows].map(([id, on]) => [id, ...on]), [...unfolded], current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
+  const now = JSON.stringify([view, seeing, through, [...unfolded], current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
     view === 'share' && chat.group, view === 'details' && [chat.others, chat.stopped, chat.name, chat.askPrompt],
     view === 'connect' && [me.hasConnector, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
     view === 'requests' && [state.requests, letIn]]);
@@ -805,7 +894,7 @@ async function makeLink(r, pressed) {
   pressed.disabled = true;   // a second press would send a second mail, and end the first link
   await attempt(async () => {
     const made = await call(`requests/${r.id}/let-in`, {});
-    letIn[r.id] = location.origin + made.path;
+    letIn[r.id] = AT + made.path;
     mailed[r.id] = made.mailed;
     await refresh();
   });
@@ -867,7 +956,7 @@ async function openShare(chatId) {
   if (wantGroup) return;
   await attempt(async () => {
     if (single[chatId] && await call('invite/' + single[chatId].split('/i/')[1]).then(() => false, () => true)) delete single[chatId];
-    single[chatId] ??= location.origin + (await call(`chats/${chatId}/invite`, {})).path;
+    single[chatId] ??= AT + (await call(`chats/${chatId}/invite`, {})).path;
     render();
   });
 }
@@ -886,7 +975,7 @@ function shareView(chat) {
     const max = h('input', { type: 'number', min: 2, max: 100, value: groupMax, inputMode: 'numeric', ariaLabel: 'How many people the link lets in', oninput: () => (groupMax = max.value), style: 'width:6.5em' });
     const make = () => attempt(async () => {
       const out = await call(`chats/${chat.id}/invite`, { group: Number(groupMax) });
-      remember('group:' + chat.id, { url: location.origin + out.path, expires: out.expires });
+      remember('group:' + chat.id, { url: AT + out.path, expires: out.expires });
       await refresh();
       shown = '';
       render();
@@ -911,7 +1000,7 @@ function shareView(chat) {
 
 function sendToMyself() {
   attempt(async () => {
-    ownLink ??= location.origin + (await call('link', {})).path;
+    ownLink ??= AT + (await call('link', {})).path;
     dialog(h('p', {}, 'Send this to yourself. It brings you back on any phone or computer, and it holds the only key to your chats, so nobody can replace it if you lose it. Anyone who has it can read your chats and act as you.'),
       ...shareLink(ownLink, 'My own link to the chat. Keep it to myself.').slice(0, 2));
   });
@@ -975,7 +1064,7 @@ function connectView() {
   const panelSteps = () => steps(
     state.mod ? [h('p', {}, 'Paste this at the Claude Code prompt and say yes to what it asks.'), copyable(`/plugin install twicesaid --marketplace ${state.mod}`)] : null,
     [h('p', {}, 'Then paste this. The chat opens beside your session, signed in as you.'),
-      panelCode ? [copyable(`/chat ${location.origin} ${panelCode}`), h('p', { className: 'small-print' }, 'This line works once, for five minutes. If the answer is that it is not an address, your copy is an older one: run claude plugin update twicesaid@twicesaid in a terminal, then start Claude Code again.')] : null,
+      panelCode ? [copyable(`/chat ${AT} ${panelCode}`), h('p', { className: 'small-print' }, 'This line works once, for five minutes. If the answer is that it is not an address, your copy is an older one: run claude plugin update twicesaid@twicesaid in a terminal, then start Claude Code again.')] : null,
       button(panelCode ? 'Make a new line' : 'Make the line', newLine, panelCode ? 'small' : 'cross')]);
   const code = () => [
     h('p', {}, me.panelAt || me.hasPanelKey ? aiState() : 'No panel is connected yet.'),
@@ -989,7 +1078,7 @@ function connectView() {
     steps(
       [address ? [h('p', {}, 'Your address is made. It is a secret with your key in it, and it is shown only now. The steps below have it in them already.')]
         : [h('p', {}, me.hasConnector ? 'You have an address already, and it cannot be shown again. A new one stops the old at once.' : 'Make the address that is yours alone.'),
-          button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = location.origin + (await call('connector', {})).path; await refresh(); }), 'cross')]],
+          button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = AT + (await call('connector', {})).path; await refresh(); }), 'cross')]],
       address ? [h('p', {}, 'Add it to the app you use, on a computer that has Node and git.'),
         fold('Claude Code', false, h('p', {}, 'Run this in a terminal.'), copyable(`claude mcp add --scope user twicesaid-mcp -- ${run} "${address}"`, 'Copy command')),
         fold('The Claude app on a computer', false, h('p', {}, 'Open Settings, then Developer, then Edit Config. Put this in the file, save it, and start the app again. If the file has other servers in it, add only the part named twicesaid-mcp.'),
@@ -1078,7 +1167,7 @@ async function askedIn(key) {
   if (found.signedIn !== null) return front(h('h1', {}, `This link is for ${found.name}`), h('p', {}, `This browser is signed in as ${found.signedIn}, so the link has not been used.`), h('p', {}, h('a', { href: '/chats' }, 'Open my chats')));
   const error = h('p', { className: 'error', role: 'alert' });
   const comeIn = async () => {
-    ownLink = location.origin + (await call('join/' + key, {})).ownLink;
+    ownLink = AT + (await call('join/' + key, {})).ownLink;
     try { sessionStorage.setItem('keep', '1'); sessionStorage.setItem('offer-how', '1'); } catch {}
     history.replaceState(null, '', '/chats');
     await start();

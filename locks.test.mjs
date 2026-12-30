@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { codeOf, locksFor, newKey, newSelf, open, openSigned, pairWith, seal, sealSigned } from './client.mjs';
+import { codeOf, locksFor, newKey, newSelf, open, openSigned, pairWith, seal, sealSigned, beneath, turn } from './client.mjs';
 
 const here = import.meta.dirname;
 
@@ -235,13 +235,47 @@ test('what is deleted is gone from the file itself: a request that is answered, 
 });
 
 test('the program keeps no network address, in its database or in what it prints', async (t) => {
-  const { at, first, stored, seen } = await run(t, { CHAT_REQUESTS: '1' });
+  const { at, first, person, stored, seen } = await run(t, { CHAT_REQUESTS: '1' });
   const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.77', 'X-Real-IP': '203.0.113.77', 'User-Agent': 'Browser-of-Farhad' };
+  const started = seen.log;
   await fetch(`${at}/chats`, { headers });
   await fetch(`${at}/api/state`, { headers: { ...headers, Cookie: `key=${first.key}` } });
   await fetch(`${at}/api/request`, { method: 'POST', headers, body: JSON.stringify({ name: 'Farhad', contact: 'by post', line: 'x' }) });
   assert.ok(stored().includes('by post'), 'the visit was noticed');
   for (const kept of [stored(), seen.log]) for (const word of ['203.0.113.77', 'Browser-of-Farhad']) assert.ok(!kept.includes(word), word);
+
+  // The address the request really came from, which here is this computer's own. No header carries it, so it is looked for as well.
+  await first.call('me', { name: 'Asha' });
+  const { path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  const farhad = person((await person('none').call(`invite/${path.slice(3)}`, { name: 'Farhad' })).ownLink.slice(3).split('#')[0]);
+  await farhad.raw('state');
+  await fetch(`${at}/nowhere`);
+  for (const own of ['127.0.0.1', '::1']) assert.ok(!stored().includes(own), own);
+  assert.equal(seen.log, started, 'it prints nothing at all about a visit');
+});
+
+test('every key is 32 random bytes made on the person\u2019s own device, so none can be worked out from anything the server is sent', async (t) => {
+  const { first, person } = await run(t);
+  const made = new Set(), real = crypto.getRandomValues.bind(crypto);
+  t.mock.method(crypto, 'getRandomValues', (bytes) => { real(bytes); if (bytes.length === 32) made.add(Buffer.from(bytes).toString('base64url')); return bytes; });
+  await first.call('me', { name: 'Asha' });
+  const paths = [];
+  for (const name of ['Seeds', 'Rain']) paths.push((await first.call('chats', { name, people: 5 })).path);
+  const { ownLink } = await person('none').call(`invite/${paths[0].slice(3)}`, { name: 'Farhad' });
+  const { code } = await first.call('panel-code', {});
+  const keys = { asha: first.own, farhad: ownLink.split('#')[1], seeds: paths[0].split('#')[1], rain: paths[1].split('#')[1], panel: code.split('.').at(-1) };
+  for (const [whose, key] of Object.entries(keys)) assert.ok(made.has(key), `${whose}: not straight from the device\u2019s random numbers`);
+  assert.equal(new Set(Object.values(keys)).size, 5, 'no two are the same');
+});
+
+test('the size of a locked message goes up in steps of 256, however long the message is', async () => {
+  const key = newKey(), sizes = new Set();
+  for (let n = 1; n <= 1100; n += 7) {
+    const size = Buffer.from(await seal(key, ['message'], { text: 'a'.repeat(n) }), 'base64url').length - 28;   // 28 is what every lock adds
+    assert.equal(size % 256, 0, `${n} letters: ${size}`);
+    sizes.add(size);
+  }
+  assert.deepEqual([...sizes], [256, 512, 768, 1024, 1280]);
 });
 
 test('what the server does know: who is in a chat, who wrote, when, whether it was an AI, and the length roughly', async (t) => {
@@ -482,8 +516,9 @@ test('seeing through: a lock is tried in earnest, so a changed place or a false 
   const ravi = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink);
   await first.call(`chats/${chatId}/messages`, { text: 'I said this' });
   const seen = async () => ravi.call.tries(chatId, (await ravi.call('state')).chats[0].messages[0]);
-  const { signature, ...good } = await seen();
-  assert.deepEqual(good, { rightKey: true, otherKey: false, changed: false, signed: true });
+  const { signature, inside, ...good } = await seen();
+  assert.deepEqual(good, { rightKey: true, otherKey: false, changed: false, moved: false, marked: false, signed: true });
+  assert.ok(inside.includes('I said this') && !inside.includes(path.split('#')[1]));
   assert.equal(Buffer.from(signature, 'base64url').length, 64);
   const theirs = (await ravi.raw('state')).chats[0];
   assert.equal(ravi.call.held.chats.get(chatId).messages.get(theirs.messages[0].id), theirs.messages[0].sealed);
@@ -501,7 +536,25 @@ test('seeing through: a lock is tried in earnest, so a changed place or a false 
   assert.ok(!would.includes('only a try') && (await ravi.raw('state')).chats[0].messages.length === 1);
 });
 
-test('seeing through, in the browser: off at first, one window at a time where it was asked for, and the page around it unchanged', async (t) => {
+test('seeing through: three layers at once, and one more turns off the one opened first', () => {
+  const on = (open) => open.map((o) => o.layer).join('');
+  let open = [];
+  for (const [n, layer] of ['a', 'b', 'c'].entries()) open = turn(open, 'x', layer, n);
+  assert.equal(on(open), 'abc');
+  assert.equal(on(turn(open, 'y', 'd', 3)), 'bcd');
+  assert.equal(on(turn(open, 'x', 'b', 3)), 'ac');   // pressed again, it goes off, and nothing else does
+  assert.equal(on(turn(turn(open, 'x', 'a', 3), 'x', 'a', 4)), 'bca');   // opened again, it is the newest
+});
+
+test('seeing through: a lock that failed is said to have failed', () => {
+  const m = { id: 'm', sender: 's', at: 0, missed: [] }, sealed = 'A'.repeat(400), good = { rightKey: true, otherKey: false, changed: false, moved: false, marked: false, signed: true, inside: '', signature: '' };
+  const says = (found) => JSON.stringify(beneath(m, sealed, found));
+  assert.ok(!/failed|Do not trust/.test(says(good)));
+  for (const wrong of [{ rightKey: false }, { otherKey: true }, { changed: true }, { moved: true }, { marked: true }]) assert.match(says({ ...good, ...wrong }), /the lock has failed/);
+  assert.match(says({ ...good, signed: false }), /Do not trust this message/);
+});
+
+test('seeing through, in the browser: off at first, only what was pressed opens, the oldest closes, and the page around it does not change', async (t) => {
   let chromium;
   try { ({ chromium } = createRequire(join(execFileSync('npm', ['root', '-g']).toString().trim(), 'x.js'))('playwright')); }
   catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
@@ -517,25 +570,30 @@ test('seeing through, in the browser: off at first, one window at a time where i
     await tab.goto(`${at}/k/${first.key}#${first.own}`);
     const second = tab.locator('#messages .msg').nth(1);
     await second.waitFor();
-    assert.equal(await tab.locator('.eye:visible').count(), 0);
+    assert.equal(await tab.locator('.thin:visible').count(), 0);
     const around = () => tab.evaluate(() => [...document.querySelectorAll('.msg > .text, #title')].map((el) => el.textContent + getComputedStyle(el).color + getComputedStyle(document.querySelector('#main')).backgroundColor).join());
     const before = await around();
     await tab.getByRole('button', { name: 'See through this page' }).click();
-    await second.getByRole('button', { name: 'See through' }).click();
-    await second.getByRole('button', { name: 'What the server has' }).click();
+    assert.equal(await around(), before);
+    // Given the name of a layer, gives back its switch in the second message's window.
+    const layer = (name) => second.locator('.layers').getByRole('button', { name, exact: true });
+    await second.locator('.text').click();
+    await layer('What the server has').click();
     await second.getByRole('button', { name: /^Show all/ }).click();
-    const sealed = (await first.raw('state')).chats[0].messages[1].sealed;
-    assert.equal(await second.locator('.held').textContent(), sealed);
-    await second.getByRole('button', { name: 'Does the lock hold' }).click();
-    await second.getByText('It opens').waitFor();
-    assert.equal(await second.getByText('It does not open').count(), 2);
+    assert.equal(await second.locator('.held').textContent(), (await first.raw('state')).chats[0].messages[1].sealed);
+    await layer('Try the right key').click();
+    await second.getByText('It opened.').waitFor();
+    await layer('Try another key').click();
+    assert.deepEqual(await second.locator('[aria-pressed="true"]').allTextContents(), ['What the server has', 'Try the right key', 'Try another key']);
+    assert.equal(await second.getByText('It did not open.').count(), 1);
+    await second.locator('.at').click();   // a fourth, in another part of the message
+    assert.deepEqual(await second.locator('[aria-pressed="true"]').allTextContents(), ['Who says so', 'Try the right key', 'Try another key']);
     assert.equal(await second.getByText('has failed').count(), 0);
-    assert.equal(await tab.locator('.glass:visible').count(), 1);
     assert.equal(await around(), before);
     assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight));
     assert.ok(!(await tab.innerText('body')).includes(first.own));
     assert.deepEqual(posted, []);
     await tab.getByRole('button', { name: 'Done' }).click();
-    assert.equal(await tab.locator('.eye:visible, .glass:visible').count(), 0);
+    assert.equal(await tab.locator('.thin:visible, .glass:visible').count(), 0);
   }
 });

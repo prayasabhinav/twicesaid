@@ -14,8 +14,11 @@ export type Hold = { marks: { mark: string; from: string }[]; from: string }
 // An invitation that was opened and not yet accepted.
 export type Invited = { at: string; key: string; own: string; from: string; chat: string; askPrompt: boolean }
 
+// What is being seen through. isOn: whether the switches are shown. open: each layer that is on, with when it was opened, the oldest first.
+export type Through = { isOn: boolean; open: { id: string; layer: string; at: number }[] }
+
 declare module 'claude-code' {
   interface PluginState {
-    'twicesaid': { view: Shaped<View>; chosen: Shaped<string>; hold: Shaped<Hold>; invited: Shaped<Invited>; offered: Shaped<Offer>; asked: Shaped<string>; leaving: Shaped<boolean> }
+    'twicesaid': { view: Shaped<View>; chosen: Shaped<string>; hold: Shaped<Hold>; invited: Shaped<Invited>; offered: Shaped<Offer>; asked: Shaped<string>; leaving: Shaped<boolean>; through: Shaped<Through>; tried: Shaped<number> }
   }
 }

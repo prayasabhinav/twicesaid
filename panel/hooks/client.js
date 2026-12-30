@@ -26,11 +26,16 @@
 //         '-- anything else goes to the server as it is
 //   call() also carries three things for the windows in which a person sees through the page:
 //         held          every locked thing just as the server gave it: my record, and each chat's name, names and messages, filed by heldOf()
-//         tries()       tries a message's lock and signature in four ways, on this device; works() says how each went
+//         tries()       tries a message's lock in five ways and checks its signature, on this device; place() is where it belongs, works() says how each went
 //         wouldLeave()  locks some words as if to send them, and sends nothing
 //
 //   writing:   parts() or badText() checks the words -> put() -> sealSigned() -> toSign(), signature -> seal() -> bound(), cipher -> server
 //   reading:   server -> open() -> cipher -> openSigned() -> toSign(), signature checked -> shape() -> page
+//
+//   seeing through, for the page and the panel:
+//     turn()          turns one layer on or off, and turns the oldest off when too many are on
+//     beneath()       what is under each part of a message, in words; pieces() cuts a locked thing in three, went() says how a try went
+//     beneathName()   the same for a name
 //
 //   small parts used above
 //     encode() decode()                     bytes to text and back
@@ -243,7 +248,8 @@ export function locksFor(raw, own = null, keep = () => {}) {
     if (row.me) await whoAmI(row.me);
     if (row.member) { if (input) refuse('You are already in this chat. Send the link to the person it is for.'); return { chat, chatId: row.chatId, member: true }; }
     const names = await namesIn(row.chatId, key, row.people);
-    if (!input) return { from: names.get(row.from) ?? 'Somebody', chat, you: me.name || null, askPrompt: row.askPrompt };
+    heldOf(row.chatId).name = row.chat;
+    if (!input) return { from: names.get(row.from) ?? 'Somebody', fromId: row.from, chat, chatId: row.chatId, you: me.name || null, askPrompt: row.askPrompt };
     const isNew = !me.name, name = me.name || oneLine(input.name);
     if (!name) refuse('Type your name first.');
     // Taken by somebody in the chat, or by somebody who has left and whose messages still carry the name. Whoever has a name already keeps it, and is told apart by a number.
@@ -346,16 +352,21 @@ export function locksFor(raw, own = null, keep = () => {}) {
     async 'let-in'(id) { return raw(`requests/${id}/let-in`, { from: me.name }); },
   };
 
-  // Given a chat and one of its messages as the page has it, tries to open what the server holds of it in four ways, and says of each whether it worked, with the signature itself:
-  // with the right key, with a key made this moment, with one letter of it changed, and whether its writer's signature is right. A draft has no signature.
+  // Given a chat and one of its messages as the page has it, tries the lock on what the server holds of it, and says of each try whether it opened:
+  // with the right key, with a key made this moment, with one letter changed, as if it belonged to another message, and with the mark of an AI put on or taken off.
+  // It also says whether the writer's signature is right, and gives back what is inside the lock. A draft is not signed, and its lock does not cover the mark.
   async function tries(chatId, m) {
     const sealed = heldOf(chatId).messages.get(m.id), middle = sealed.length >> 1;
     const changed = sealed.slice(0, middle) + (sealed[middle] === 'A' ? 'B' : 'A') + sealed.slice(middle + 1);
-    const [key, place] = m.draft ? [own, ['draft', chatId, m.id]] : [keys.get(chatId), about(chatId, m)];
+    const key = m.draft ? own : keys.get(chatId);
+    // Given a message, gives back the place its lock is bound to.
+    const place = (one) => (m.draft ? ['draft', chatId, one.id] : about(chatId, one));
     // Given work that stops with an error when it fails, says whether it was done.
     const works = (work) => work.then(() => true, () => false);
-    return { rightKey: await works(open(key, place, sealed)), otherKey: await works(open(newKey(), place, sealed)), changed: await works(open(key, place, changed)),
-      signature: m.draft ? null : (await open(key, place, sealed).catch(() => ({}))).sign ?? '', signed: !m.draft && await works(openSigned(key, place, m.sender, sealed)) };
+    const inside = await open(key, place(m), sealed).catch(() => null);
+    return { rightKey: await works(open(key, place(m), sealed)), otherKey: await works(open(newKey(), place(m), sealed)), changed: await works(open(key, place(m), changed)),
+      moved: await works(open(key, place({ ...m, id: newId() }), sealed)), marked: m.draft ? null : await works(open(key, place({ ...m, byAI: !m.byAI }), sealed)),
+      inside: JSON.stringify(inside), signature: inside?.sign ?? '', signed: !m.draft && await works(openSigned(key, place(m), m.sender, sealed)) };
   }
   // Given a chat and some words, gives back what would leave this device if they were sent. Nothing is sent.
   const wouldLeave = (chatId, text) => put(keys.get(chatId), about(chatId, { id: newId(), sender: me.id }), { text });
@@ -370,6 +381,60 @@ export function locksFor(raw, own = null, keep = () => {}) {
     return !lock ? raw(path, data) : verb ? lock(id, data) : lock(data);
   };
   return Object.assign(call, { held, tries, wouldLeave });
+}
+
+// ---------- seeing through ----------
+
+export const AT_ONCE = 3;   // how many layers can be on at once
+// Given what is seen through now, and a thing and one layer of it, gives back what is seen through next. What was on goes off. What was off goes on, with the time.
+// Only so many are on at once: when there are more, the one that was opened first goes off.
+export function turn(open, id, layer, at) {
+  const rest = open.filter((o) => o.id !== id || o.layer !== layer);
+  return rest.length < open.length ? rest : [...rest, { id, layer, at }].slice(-AT_ONCE);
+}
+// Given something locked, gives back its three pieces: the 12 bytes in front, the locked words, and the 16 bytes at the end.
+function pieces(sealed) {
+  const whole = decode(sealed);
+  return [whole.slice(0, 12), whole.slice(12, -16), whole.slice(-16)].map(encode);
+}
+// Given a locked name and the id of whoever it belongs to, or nothing for a chat, gives back the layers under that name.
+export const beneathName = (sealed, id, isChat = false) => [
+  ['known', 'What the server knows', `It knows this ${isChat ? 'chat' : 'person'} as ${id}. It does not know the name.`],
+  ['held', 'What the server has', sealed, true],
+  ['signed', 'Who signed it', isChat ? 'Nobody. The name of a chat is locked and not signed, so anybody in the chat who also ran the server could change it.' : 'This person did, on their own device. A name that they did not sign is shown as Somebody.'],
+];
+// Given a message as the page has it, the locked thing it came as, and what tries() found, or nothing yet, gives back the layers under each part of it.
+// Each layer is a short word for it, a name, what there is to say, and whether that is a long locked thing. The page and the panel both show these, so they say the same.
+export function beneath(m, sealed, found) {
+  const [once, locked, end] = pieces(sealed), wait = 'Trying it now.';
+  // Given one way of trying the lock, whether it opened and whether it should have, says how it went.
+  const went = (how, didOpen, should) => found ? `${how} ${didOpen ? 'It opened.' : 'It did not open.'}${didOpen === should ? '' : ' That is wrong: the lock has failed, and this message should not be trusted.'}` : wait;
+  const signature = m.draft ? 'Nobody yet. A message is signed when it is sent.' : !found ? wait : found.signed ? `The signature is right. It was made with the key of the person known as ${m.sender}.` : `Do not trust this message. The signature was not made with the key of the person known as ${m.sender}.`;
+  return {
+    words: [
+      ['known', 'What the server knows', `Not the words. It knows that ${m.sender} wrote them${m.draft ? ', and that they have not been sent' : ''}, and that locked they are ${sealed.length} characters long. It also sees the address of the device you read this on.`],
+      ['held', 'What the server has', sealed, true],
+      ['once', 'The number used once', `${once}\n12 bytes made by chance for this message alone, so that the same words never look the same twice.`],
+      ['locked', 'The locked words', locked, true],
+      ['end', 'The check at the end', `${end}\nIf one letter of the whole is changed, these 16 bytes no longer fit, and nothing opens.`],
+      ['inside', 'What is inside the lock', found?.inside ?? wait, true],
+      ['signed', 'Who signed it', signature],
+      ...(m.draft ? [] : [['signature', 'The signature', found?.signature ?? wait, true]]),
+      ['right', 'Try the right key', went('With the right key.', found?.rightKey, true)],
+      ['other', 'Try another key', went('With a key made this moment.', found?.otherKey, false)],
+      ['changed', 'Change one letter', went('With the right key and one letter changed.', found?.changed, false)],
+      ['moved', 'Put it in another place', went('With the right key, as if it were a different message.', found?.moved, false)],
+    ],
+    time: [
+      ['word', 'Who says so', 'The server does. The time is not locked and not signed, so you have only its word for it. It could also hold a message back, and nothing here would show that.'],
+      ['exact', 'To the second', new Date(m.at).toISOString().replace('T', ' ').replace('Z', ' UTC')],
+    ],
+    mark: [
+      ['word', 'Who says so', m.draft ? 'Your AI left this through its own key, which can only leave drafts.' : 'The writer does. The mark is in what they signed. Nobody can check that an AI wrote the words.'],
+      ...(m.draft ? [] : [['marked', 'Take the mark off', went('With the right key and without the mark.', found?.marked, false)]]),
+    ],
+    missed: [['word', 'Who says so', 'The server does. It keeps who had stopped messages when this was sent, and that is not locked.']],
+  };
 }
 
 // Given a code from the page with the key made for it, gives back the panel's sign-in key and the person's own key. The server's answer to the one is opened with the other.
