@@ -10,3 +10,13 @@ jobs:
           node-version: 24
       - run: npm install --global playwright@1.56.1
       - run: node --test --test-timeout=60000 test.mjs locks.test.mjs public.test.mjs recovery.test.mjs proof.test.mjs
+  # The connector says it works on Node 20, and the server has to say plainly that it does not.
+  older-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | node connector.mjs "https://example.invalid/ai/abc#$(head -c 32 /dev/zero | base64 | tr '+/' '-_' | tr -d '=')" | grep '"name":"twicesaid"'
+      - run: node server.mjs 2>&1 | grep 'needs Node 24'

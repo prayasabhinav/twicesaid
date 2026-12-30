@@ -5,12 +5,10 @@ COPY public ./public
 COPY vendor ./vendor
 COPY images/share.png ./images/
 # The database is the whole of what is stored. Keep /data on a persistent volume.
-# The server runs as the small `node` user this image already carries, so that a break in it is not root.
-# It listens on 8080, because a program without root may not bind the port 80. Publish it as you like, as -p 8811:8080.
-RUN mkdir -p /data && chown node:node /data
-ENV HOST=0.0.0.0 PORT=8080 CHAT_DB=/data/twicesaid.db
+ENV HOST=0.0.0.0 PORT=80 CHAT_DB=/data/twicesaid.db
+# Set CHAT_URL to the public https address, so the first person's link is printed with it.
 VOLUME /data
-USER node
-# Docker asks every half minute whether the server still answers, and marks it unhealthy if not.
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8080/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
-CMD ["node", "server.mjs"]
+# Docker asks whether the server still answers, and says so in its list of containers if it does not.
+HEALTHCHECK --interval=10s --timeout=5s CMD wget -q -O /dev/null http://127.0.0.1:80/
+# It starts as root only to give /data to the user "node", also where an earlier version left it to root. The server itself runs as "node".
+CMD ["sh", "-c", "chown -R node:node /data && exec su node -s /bin/sh -c 'exec node server.mjs'"]

@@ -198,16 +198,16 @@ node server.mjs
 
 The first start prints your own link. Open it in a browser, give your name, start a chat, and make an invitation. Your browser makes your key at that moment, so the first link is not whole: keep the one that *More*, then *Send my link to myself* gives you. To use the panel as well, paste that one after `/chat` in Claude Code. If you are signed out everywhere, `node server.mjs new-link` signs you in again, but it cannot bring back a lost key.
 
-Started this way, the server can be reached only from your own computer, which is enough to try it. Before anybody else can join, it has to run on a machine with a public https address, because a browser locks and opens messages only on an https page. Start it with `CHAT_URL` set to that address, so that the first link is right. The server takes it from the `X-Forwarded-Proto` header whether a connection is https, and marks your sign-in cookie `Secure` only on one, so the web server in front must set that header truthfully. A visitor who can reach the server directly, not through the web server, decides that header themselves.
+Started this way, the server can be reached only from your own computer, which is enough to try it. Before anybody else can join, it has to run on a machine with a public https address, because a browser locks and opens messages only on an https page. Start it with `CHAT_URL` set to that address, so that the first link is right. The web server in front of it has to pass on the header `X-Forwarded-Proto: https`. From that header Twicesaid knows that the connection is an https one, and tells the browser never to send your sign-in cookie over any other kind.
 
 With Docker:
 
 ```
 docker build -t twicesaid .
-docker run -p 8811:8080 -v twicesaid-data:/data -e CHAT_URL=https://your.address twicesaid
+docker run -p 8811:80 -v twicesaid-data:/data -e CHAT_URL=https://your.address twicesaid
 ```
 
-The image runs the server as its own small `node` user, and the server listens on 8080 inside the container, because a program without root may not bind the port 80. Docker also asks every half minute whether the server still answers.
+The container starts as root only to give the data folder to the user `node`. The server itself then runs as `node`, so a fault in it does not give anybody the rights of root. Docker asks every ten seconds whether the server still answers, and `docker ps` shows the result.
 
 Put your own address in place of `https://your.address`, or `http://127.0.0.1:8811` to try it on your own computer.
 

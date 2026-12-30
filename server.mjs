@@ -29,15 +29,12 @@
 //   small parts:  random() a new key    isId() newPersonId() the look of an id    newPerson()
 //                 sealed() the look of something locked    oneLine() plain() a tidy line    add()
 //                 q() get() all() run() ask the database    wipe() erase() deleting for good
-//                 askedTooMuch() whether a connection with no key has asked too often
 import { createServer } from 'node:http';
-// The database comes from inside Node itself, from 22.5 on. On an older Node, say so plainly instead of failing with a module error.
-const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
-if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 5)) {
-  console.error(`Twicesaid's server needs Node 22.5 or later; this is Node ${process.versions.node}. Install a newer Node from https://nodejs.org. The connector alone works on Node 20.`);
+// The database comes from inside Node itself. An older Node has none, and is told so in plain words.
+const { DatabaseSync } = await import('node:sqlite').catch(() => {
+  console.error(`Twicesaid's server needs Node 24, from https://nodejs.org. This is Node ${process.versions.node}, which has no database of its own.`);
   process.exit(1);
-}
-const { DatabaseSync } = await import('node:sqlite');
+});
 import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { isAddress, mailFromSettings } from './mail.mjs';
@@ -48,8 +45,6 @@ const CODE_MINUTES = 5, MAX_GROUP = 100, GROUP_DAYS = 7;
 const MAX_SEALED = 300000;
 // Asking for an invitation: how many may wait, for how long, and how many may arrive in a minute from everybody together.
 const MAX_REQUESTS = 50, REQUEST_DAYS = 30, LINK_DAYS = 7, REQUESTS_A_MINUTE = 10, MAX_CONTACT = 120, MAX_LINE = 300;
-// A visitor with no sign-in key may ask at most this many times in the window, on one connection, so that one stranger cannot fill the server with questions. The count lives on the connection and is gone when it closes; no address is kept.
-const ASKS_A_WINDOW = 60, ASK_WINDOW_MS = 10000;
 // Gives back new random text, for keys and links.
 const random = (bytes = 24) => randomBytes(bytes).toString('base64url');
 // Given a sign-in key, the secret part of an invitation, or a panel's code, gives back its fingerprint. Only the fingerprint is stored, so these cannot be read out of the file.
@@ -60,7 +55,7 @@ const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu
 // Given a file's name, opens the database in it, or makes one. It refuses a file from an earlier Twicesaid rather than change it.
 function openDb(file) {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA secure_delete = ON');   // deleted pages are written over in the database file, not only marked as free; the log beside it holds recent changes until wipe() empties it
+  db.exec('PRAGMA secure_delete = ON');   // what is deleted is written over in this file, not only marked as free; wipe() does the same for the file of recent changes beside it
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version !== 11 && db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE name = 'person'").get())
     throw new Error(`${file} is from an earlier Twicesaid, whose messages were not signed. Name a new file in CHAT_DB.`);
@@ -114,7 +109,7 @@ function openDb(file) {
 const personByKey = (db, key) => db.get(`SELECT person.*, 'page' AS kind FROM person WHERE page_hash = ?1
   UNION ALL SELECT person.*, also_key.kind FROM also_key JOIN person ON person.id = person_id WHERE hash = ?1`, hash(key));
 
-// Given an id and a locked record, stores somebody new, and gives back the key that signs them in.
+// Given an id and a locked record, stores somebody new, and gives back their id with the key that signs them in.
 function newPerson(db, id, name) {
   const key = random();
   db.run('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', id, name, hash(key));
@@ -126,15 +121,6 @@ const firstPerson = (db) => newPerson(db, random(9), '').key;
 
 // Given a reason and a number, stops the request with them. The page shows the reason.
 const refuse = (words, status = 400) => { throw Object.assign(new Error(words), { status }); };
-// Given a request and whose key came with it, says whether this connection has asked too much without a key. Signed-in visitors are not counted.
-const askedTooMuch = (req, me) => {
-  if (me) return false;
-  const now = Date.now();
-  const asked = (req.socket.twicesaid ?? []).filter((t) => now - t < ASK_WINDOW_MS);
-  asked.push(now);
-  req.socket.twicesaid = asked;
-  return asked.length > ASKS_A_WINDOW;
-};
 // Given an id for a chat or a message, says whether it has the look of one. Ids are made on the device, because what is locked is bound to its id.
 const isId = (id) => typeof id === 'string' && /^[\w-]{12}$/.test(id);
 // Given an id for a person, gives it back, or refuses. It is the public half of what they sign with: 32 bytes, 43 characters. Nobody can take one that is in use.
@@ -168,7 +154,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   const arrived = [];   // when the last requests came, for all visitors together: no visitor's address is kept
   // Gives back the id of the first person here, who answers those asking to join.
   const firstId = () => db.get('SELECT id FROM person ORDER BY rowid LIMIT 1')?.id;
-  // Empties what waits. Recent changes wait in a file beside the database, so that is emptied too, and what was deleted is in neither. This is not forensic erasure: a reader of the whole disk could still find copies in space the files no longer use.
+  // Empties what waits. Recent changes wait in a file beside the database, so that is emptied too, and what was deleted is in neither. Somebody who reads the whole disk may still find old copies in space the files no longer use, and a backup of the disk keeps what it copied.
   const wipe = () => db.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   // Deletes what is asked, and empties what waits if anything went.
   const erase = (sql, ...a) => { if (db.run(sql, ...a).changes) wipe(); };
@@ -310,7 +296,6 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   async function api(req, res, path) {
     if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'Only GET and POST are answered here.' });
     const me = whoIs(req);
-    if (askedTooMuch(req, me)) return send(res, 429, { error: 'Too many questions at once. Wait a little, then try again.' });
     if (me?.kind === 'ai' && !FOR_AI[req.method]?.test(path)) return send(res, 403, { error: 'An AI may not do this. Its owner can, on the chat page.' });
     const [, , what, id, verb] = path.split('/');
     // A change must be a JSON POST, which another site cannot make a browser send here without asking first.
