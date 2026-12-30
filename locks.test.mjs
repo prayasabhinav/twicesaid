@@ -474,3 +474,68 @@ test('in the browser: the pages ask nothing of any other site, and the key is no
   assert.deepEqual(asked.filter((u) => !u.startsWith(at) && !u.startsWith('data:')), []);
   assert.equal(tab.url(), `${at}/chats`);
 });
+
+test('seeing through: a lock is tried in earnest, so a changed place or a false signature shows as a failure', async (t) => {
+  const { first, person, fromLink, file } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  const ravi = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink);
+  await first.call(`chats/${chatId}/messages`, { text: 'I said this' });
+  const seen = async () => ravi.call.tries(chatId, (await ravi.call('state')).chats[0].messages[0]);
+  const { signature, ...good } = await seen();
+  assert.deepEqual(good, { rightKey: true, otherKey: false, changed: false, signed: true });
+  assert.equal(Buffer.from(signature, 'base64url').length, 64);
+  const theirs = (await ravi.raw('state')).chats[0];
+  assert.equal(ravi.call.held.chats.get(chatId).messages.get(theirs.messages[0].id), theirs.messages[0].sealed);
+  // Asha locks words and says they are Ravi's. Everybody in a chat has its key, so it opens, and only the signature shows it.
+  const db = new DatabaseSync(file), id = theirs.messages[0].id, him = theirs.people.find((p) => p.id !== theirs.messages[0].sender).id;
+  const key = path.split('#')[1], seed = (await open(first.own, ['me', (await first.raw('state')).me.id], (await first.raw('state')).me.name)).seed;
+  db.prepare('UPDATE message SET sender_id = ?, sealed = ? WHERE id = ?').run(him, await sealSigned(key, seed, ['message', chatId, id, him, 0, 0], { text: 'not his' }), id);
+  const forged = await seen();
+  assert.deepEqual([forged.rightKey, forged.signed], [true, false]);
+  db.prepare('UPDATE message SET by_claude = 1').run();
+  assert.equal((await seen()).rightKey, false);
+  db.close();
+  // What would leave is locked, opens with the chat's key, and is not sent.
+  const would = await ravi.call.wouldLeave(chatId, 'only a try');
+  assert.ok(!would.includes('only a try') && (await ravi.raw('state')).chats[0].messages.length === 1);
+});
+
+test('seeing through, in the browser: off at first, one window at a time where it was asked for, and the page around it unchanged', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execFileSync('npm', ['root', '-g']).toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const { first, at } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId } = await first.call('chats', { name: 'Seeds' });
+  for (const text of ['first words', 'second words']) await first.call(`chats/${chatId}/messages`, { text });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  for (const width of [1280, 390]) {
+    const tab = await (await browser.newContext({ viewport: { width, height: 800 } })).newPage(), posted = [];
+    tab.on('request', (r) => r.method() === 'POST' && posted.push(r.url()));
+    await tab.goto(`${at}/k/${first.key}#${first.own}`);
+    const second = tab.locator('#messages .msg').nth(1);
+    await second.waitFor();
+    assert.equal(await tab.locator('.eye:visible').count(), 0);
+    const around = () => tab.evaluate(() => [...document.querySelectorAll('.msg > .text, #title')].map((el) => el.textContent + getComputedStyle(el).color + getComputedStyle(document.querySelector('#main')).backgroundColor).join());
+    const before = await around();
+    await tab.getByRole('button', { name: 'See through this page' }).click();
+    await second.getByRole('button', { name: 'See through' }).click();
+    await second.getByRole('button', { name: 'What the server has' }).click();
+    await second.getByRole('button', { name: /^Show all/ }).click();
+    const sealed = (await first.raw('state')).chats[0].messages[1].sealed;
+    assert.equal(await second.locator('.held').textContent(), sealed);
+    await second.getByRole('button', { name: 'Does the lock hold' }).click();
+    await second.getByText('It opens').waitFor();
+    assert.equal(await second.getByText('It does not open').count(), 2);
+    assert.equal(await second.getByText('has failed').count(), 0);
+    assert.equal(await tab.locator('.glass:visible').count(), 1);
+    assert.equal(await around(), before);
+    assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight));
+    assert.ok(!(await tab.innerText('body')).includes(first.own));
+    assert.deepEqual(posted, []);
+    await tab.getByRole('button', { name: 'Done' }).click();
+    assert.equal(await tab.locator('.eye:visible, .glass:visible').count(), 0);
+  }
+});

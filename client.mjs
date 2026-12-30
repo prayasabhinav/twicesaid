@@ -14,7 +14,7 @@
 //   plain words from the page, the panel or a person's AI            what the server sends back
 //         |                                                                |
 //         v                                                                v
-//   locksFor() gives back one function that takes a path and data, and sends each to its part:
+//   locksFor() gives back one function, call(), that takes a path and data, and sends each to its part:
 //         |
 //         |-- invite/...  invitation()  look at an invitation, or join with it
 //         |-- join/...    join()        come in by a one-use link
@@ -24,6 +24,10 @@
 //         |-- something to write: me() afresh() chats() messages() drafts() asked() send() asking()
 //         |-- something to fetch: invite() link() connector(), and the panel's code
 //         '-- anything else goes to the server as it is
+//   call() also carries three things for the windows in which a person sees through the page:
+//         held          every locked thing just as the server gave it: my record, and each chat's name, names and messages, filed by heldOf()
+//         tries()       tries a message's lock and signature in four ways, on this device; works() says how each went
+//         wouldLeave()  locks some words as if to send them, and sends nothing
 //
 //   writing:   parts() or badText() checks the words -> put() -> sealSigned() -> toSign(), signature -> seal() -> bound(), cipher -> server
 //   reading:   server -> open() -> cipher -> openSigned() -> toSign(), signature checked -> shape() -> page
@@ -161,6 +165,9 @@ const UNSIGNED = { text: 'This message is not shown, because the person it is sa
 export function locksFor(raw, own = null, keep = () => {}) {
   let me = { id: '', name: '', seed: '' };
   const keys = new Map(), titles = new Map(), called = new Map(), chats = new Map(), drafts = new Map(), listed = new Map();
+  const held = { me: '', chats: new Map() };   // the locked things as they came, for the view that shows what the server has
+  // Given a chat's id, gives back the place where its locked things are kept.
+  const heldOf = (id) => { if (!held.chats.has(id)) held.chats.set(id, { name: '', names: new Map(), messages: new Map() }); return held.chats.get(id); };
   // Given a chat and a message, gives back what the message is bound to: its chat, itself, its writer, whether an AI wrote it, and whether it is a notice.
   const about = (chatId, m) => ['message', chatId, m.id, m.sender, m.byAI ? 1 : 0, m.notice ? 1 : 0];
   // Given a new own key, uses it from now on and has it stored on this device.
@@ -174,6 +181,7 @@ export function locksFor(raw, own = null, keep = () => {}) {
   async function whoAmI(row) {
     me = { id: row.id, name: '', seed: '' };
     if (!row.name) return;
+    held.me = row.name;
     try {
       const { name, seed } = await open(own, ['me', row.id], row.name);
       me = { id: row.id, name: oneLine(name), seed };
@@ -184,6 +192,7 @@ export function locksFor(raw, own = null, keep = () => {}) {
     const names = new Map(), used = new Map(), known = called.get(chatId) ?? new Map();
     called.set(chatId, known);
     for (const p of people) {
+      if (p.name) heldOf(chatId).names.set(p.id, p.name);
       if (p.name) known.set(p.id, await openSigned(key, ['name', chatId, p.id], p.id, p.name).then(oneLine, () => 'Somebody'));
       const name = known.get(p.id);
       const n = (used.get(name.toLowerCase()) ?? 0) + 1;   // the server cannot see that two names are the same, so they are told apart here
@@ -197,9 +206,11 @@ export function locksFor(raw, own = null, keep = () => {}) {
     const { people } = listed.get(c.id);
     if (!keys.has(c.id)) keys.set(c.id, await open(own, ['chat key', c.id], key));
     const k = keys.get(c.id), names = await namesIn(c.id, k, people);
+    if (name) heldOf(c.id).name = name;
     if (name) titles.set(c.id, oneLine(await open(k, ['chat name', c.id], name)));
     chats.set(c.id, { askPrompt: c.askPrompt });
     const messages = await Promise.all(c.messages.map(async ({ sealed, sender, missed, ...m }) => {
+      heldOf(c.id).messages.set(m.id, sealed);
       const said = shape(await (m.draft ? open(own, ['draft', c.id, m.id], sealed) : openSigned(k, about(c.id, { ...m, sender }), sender, sealed)).catch((e) => (e === FORGED ? UNSIGNED : CLOSED)));
       if (m.draft) drafts.set(m.id, { chatId: c.id, byAI: m.byAI, ...said });
       return { ...m, ...said, sender, from: names.get(sender) ?? 'Somebody', mine: sender === me.id, missed: missed.map((id) => names.get(id) ?? 'Somebody') };
@@ -254,7 +265,8 @@ export function locksFor(raw, own = null, keep = () => {}) {
     return { ownLink: `${ownLink}#${own}` };
   }
 
-  // Each of these takes plain words, locks them, and hands them to the server. A path that is not listed here carries nothing to lock.
+  // Each of these is a request that needs something only this device has: a key to lock words with, a key to put after a link, or the person's name.
+  // A path that is not listed here goes to the server as it is.
   const locks = {
     // Given a name, gives it to the first person on a server, who starts without one. Their id is made here too.
     async me({ name }) {
@@ -334,7 +346,22 @@ export function locksFor(raw, own = null, keep = () => {}) {
     async 'let-in'(id) { return raw(`requests/${id}/let-in`, { from: me.name }); },
   };
 
-  return async (path, data) => {
+  // Given a chat and one of its messages as the page has it, tries to open what the server holds of it in four ways, and says of each whether it worked, with the signature itself:
+  // with the right key, with a key made this moment, with one letter of it changed, and whether its writer's signature is right. A draft has no signature.
+  async function tries(chatId, m) {
+    const sealed = heldOf(chatId).messages.get(m.id), middle = sealed.length >> 1;
+    const changed = sealed.slice(0, middle) + (sealed[middle] === 'A' ? 'B' : 'A') + sealed.slice(middle + 1);
+    const [key, place] = m.draft ? [own, ['draft', chatId, m.id]] : [keys.get(chatId), about(chatId, m)];
+    // Given work that stops with an error when it fails, says whether it was done.
+    const works = (work) => work.then(() => true, () => false);
+    return { rightKey: await works(open(key, place, sealed)), otherKey: await works(open(newKey(), place, sealed)), changed: await works(open(key, place, changed)),
+      signature: m.draft ? null : (await open(key, place, sealed).catch(() => ({}))).sign ?? '', signed: !m.draft && await works(openSigned(key, place, m.sender, sealed)) };
+  }
+  // Given a chat and some words, gives back what would leave this device if they were sent. Nothing is sent.
+  const wouldLeave = (chatId, text) => put(keys.get(chatId), about(chatId, { id: newId(), sender: me.id }), { text });
+
+  // Given a path and data, hands them to the part above that knows what to lock or open.
+  const call = async (path, data) => {
     if (path.startsWith('invite/')) return invitation(path, data);
     if (path.startsWith('join/')) return join(path, data);
     if (!data) return path.startsWith('state') ? state(path) : raw(path);
@@ -342,6 +369,7 @@ export function locksFor(raw, own = null, keep = () => {}) {
     const lock = Object.hasOwn(locks, verb ?? what) && locks[verb ?? what];
     return !lock ? raw(path, data) : verb ? lock(id, data) : lock(data);
   };
+  return Object.assign(call, { held, tries, wouldLeave });
 }
 
 // Given a code from the page with the key made for it, gives back the panel's sign-in key and the person's own key. The server's answer to the one is opened with the other.

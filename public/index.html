@@ -49,7 +49,7 @@ ol.steps { padding-left: 1.3em; display: flex; flex-direction: column; gap: 14px
 ol.steps li > * + * { margin-top: 8px; }
 
 /* the chats */
-#app { display: grid; grid-template: auto minmax(0, 1fr) / calc(var(--pad) + 290px) minmax(0, 1fr); height: 100%; }
+#app { display: grid; grid-template: auto minmax(0, 1fr) auto / calc(var(--pad) + 290px) minmax(0, 1fr); height: 100%; }
 #bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 18px; min-height: 60px; padding: calc(6px + env(safe-area-inset-top)) var(--pad) 6px; }
 #bar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
 #bar .text { text-decoration: none; padding-inline: 0; }
@@ -191,6 +191,27 @@ details > * + * { margin-top: 10px; }
 .tip { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 8px; border: 1.5px solid var(--navy); border-radius: 10px; padding: 6px 10px; font-size: 14px; background: var(--white); }
 .tip button { min-height: 32px; }
 .ai .label::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: var(--butter); border: 1.5px solid var(--navy); border-radius: 0 4px 4px 4px; }
+/* seeing through: the page keeps its own look, and only the thing that was switched opens a window, in blue */
+#main, #list { grid-row: 2; }
+#see { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
+#see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
+.eye { grid-column: 2; justify-self: start; min-height: 28px; margin-top: 4px; padding: 2px 10px; border: 1.5px dashed var(--navy); border-radius: 14px; background: none; color: var(--navy); font-size: 13px; }
+.eye[aria-expanded="true"] { border-style: solid; }
+.glass { grid-column: 2; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #dfe3fb; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
+.glass .layers { display: flex; flex-wrap: wrap; gap: 4px; }
+.glass .layers button { min-height: 32px; padding: 4px 11px; border-radius: 16px; border-color: transparent; font-size: 13px; }
+.glass .layers button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
+.glass .layer { margin-top: 10px; }
+.glass button.text { min-height: 28px; padding: 2px 0; font-size: 13px; }
+.held { font: 13px/1.5 var(--mono); color: var(--navy); overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; word-break: break-all; }
+.held.lines { word-break: normal; }
+.held.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.tries { list-style: none; padding: 0; margin: 0 0 6px; }
+.tries li { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; }
+.tries b { text-align: right; }
+#name-seen, #page-seen { flex: none; max-height: 50%; overflow-y: auto; padding: 4px clamp(14px, 4vw, 32px) 8px; border-bottom: 1px solid var(--rule); }
+#box-seen { margin-bottom: 8px; max-height: 40dvh; overflow-y: auto; }
+.people .glass { flex-basis: 100%; }
 dialog { border: 0; border-radius: 16px; padding: 20px; width: min(92vw, 80vh, 640px); text-align: center; }
 dialog::backdrop { background: rgb(21 21 28 / .6); }
 dialog .qr { width: 100%; }
@@ -219,6 +240,7 @@ dialog .qr { width: 100%; }
   </header>
   <nav id="list" aria-label="Your chats"></nav>
   <main id="main">
+    <div id="page-seen" hidden></div>
     <div id="panel"></div>
     <section id="chat">
       <header id="top">
@@ -227,6 +249,7 @@ dialog .qr { width: 100%; }
         <button id="invite" class="small">Invite</button>
         <button id="more" class="small">More</button>
       </header>
+      <div id="name-seen" hidden></div>
       <div id="offer" class="strip"><span>See how you and your AI work here, in three pictures.</span><span class="row"><button id="offer-show" class="small">Show me</button><button id="offer-skip" class="text">Skip</button></span></div>
       <div id="keep" class="strip"><span>To get back in later, send yourself your link.</span><span class="row"><button id="keep-send" class="small">Send it to myself</button><button id="keep-no" class="text">Not now</button></span></div>
       <div class="strip"><span id="ai-state"></span><button id="ai-connect" class="text"></button></div>
@@ -238,11 +261,13 @@ dialog .qr { width: 100%; }
         <div class="row"><button class="cross">Make it a draft</button><button type="button" id="paste-more" class="small">Add the next question</button><button type="button" id="paste-no" class="text">Cancel</button></div>
       </form>
       <div id="composer">
+        <div id="box-seen" hidden></div>
         <form id="write"><textarea id="box" rows="1" maxlength="7000" placeholder="Write a message" aria-label="Message"></textarea><button class="go">Send</button></form>
         <div><button type="button" id="answer" class="text">Paste my AI’s answer</button></div>
       </div>
     </section>
   </main>
+  <footer id="see"></footer>
 <!--EXAMPLE-->
 </div>
 <template id="picture"><svg class="pic" viewBox="0 0 340 344" role="img">
@@ -615,6 +640,85 @@ function entry(m, chat) {
     acts.length ? h('div', { className: 'acts' }, ...acts) : null);
 }
 
+// ---------- seeing through ----------
+
+// Off until the person turns it on, and off again when the page is opened. The page itself stays as it is. Each thing only gets a small switch of its own,
+// and the thing that is switched opens a window with more switches in it, one for each layer below the surface.
+let seeing = false;
+const windows = new Map(), unfolded = new Set(), tried = new Map();   // the open windows and the layers that are on in each; long things shown whole; locks tried
+const NAMES = { known: 'What the server knows', held: 'What the server has', signed: 'Who signed it', tried: 'Does the lock hold', code: 'The code',
+  leaves: 'What would leave', bare: 'If there were no lock', page: 'What the server can read here' };
+const PAGES = {
+  details: 'Who is in the chat, who started it, whether it asks for prompts, and whether you have stopped messages. The ticks beside the codes are kept in this browser only.',
+  share: 'That the chat has a link, and the part of the link before the #. The part after the # is the key to the chat, and it is not sent to the server.',
+  connect: 'When your AI last asked for messages, and when your panel was last open. The keys on this page are not sent to the server in a form it can use.',
+  requests: 'Everything. Whoever asked wrote to you before they had a key.',
+  start: 'That you started a chat. The name you give it is locked before it is sent.',
+};
+// Given a name for a thing and what gives its layers, gives back its switch, and its window if that is open. Each layer is a list of what to show for it.
+function eye(id, layersOf) {
+  const on = windows.get(id);
+  // Given a change to make, makes it and draws the page again.
+  const change = (work) => () => { work(); render(); };
+  const it = button(on ? 'Close' : 'See through', change(() => (on ? windows.delete(id) : windows.set(id, new Set()))), 'eye');
+  it.ariaExpanded = String(!!on);
+  if (!on) return [it];
+  const layers = layersOf();
+  return [it, h('div', { className: 'glass' },
+    h('div', { className: 'layers' }, Object.keys(layers).map((name) => h('button', { type: 'button', ariaPressed: String(on.has(name)), onclick: change(() => (on.has(name) ? on.delete(name) : on.add(name))) }, NAMES[name]))),
+    Object.keys(layers).filter((name) => on.has(name)).map((name) => h('div', { className: 'layer' }, h('div', { className: 'part' }, NAMES[name]), layers[name])))];
+}
+// Given a name for it and a long thing, shows three lines of it, and all of it once asked.
+const longThing = (id, text, kind = '') => [h('div', { className: `held ${kind}${unfolded.has(id) ? '' : ' short'}` }, text),
+  text.length > 150 && !unfolded.has(id) && button(`Show all ${text.length} characters`, () => { unfolded.add(id); render(); }, 'text')];
+// Given the name of a function in this page, gives back the function as this page runs it, with the comment above it.
+function codeOfPage(name) {
+  const lines = document.querySelector('script').textContent.split('\n'), first = lines.findIndex((l) => l.includes(`function ${name}(`));
+  let from = first, to = first;
+  while (lines[from - 1].startsWith('//')) from--;
+  while (lines[to] !== '}') to++;
+  return lines.slice(from, to + 1).join('\n');
+}
+// Given one way of trying a lock, whether it opened and whether it should have, gives back a line that says so.
+const triedRow = (how, didOpen, should) => h('li', {}, how, h('b', {}, didOpen ? 'It opens' : 'It does not open', didOpen !== should && '. The lock has failed'));
+
+// Given a message and the layers that are on, gives back what is under its surface.
+function messageLayers(m, chat) {
+  const sealed = call.held.chats.get(chat.id).messages.get(m.id), on = windows.get(m.id), found = tried.get(sealed);
+  if (!found && (on.has('signed') || on.has('tried'))) call.tries(chat.id, m).then((all) => { tried.set(sealed, all); render(); });
+  const known = [`It was written by the person it knows as ${m.sender}, on ${new Date(m.at).toLocaleString('en-GB')}.`, m.byAI && 'It is marked as an AI’s words.', m.draft && 'It has not been sent.', m.notice && 'It is a notice.',
+    m.given && 'You passed it to your AI.', m.read && 'Your AI has read it.', m.missed.length > 0 && `It did not reach ${m.missed.length} who had stopped messages.`, `Locked, it is ${sealed.length} characters long. The server also sees your device’s address.`];
+  return {
+    known: known.filter(Boolean).join(' '),
+    held: longThing(m.id, sealed),
+    signed: m.draft ? 'Nobody yet. A message is signed when it is sent.' : found && [`${found.signed ? 'The signature is right. It was made with the key of' : 'Do not trust this message. The signature was not made with the key of'} the person known as ${m.sender}.`, longThing(`${m.id} signature`, found.signature)],
+    tried: found && [h('ul', { className: 'tries' }, triedRow('With the right key', found.rightKey, true), triedRow('With another key', found.otherKey, false), triedRow('With one letter of it changed', found.changed, false)),
+      'Your device tried this just now. This page came from the server too, so the page cannot prove that it is itself honest.'],
+    code: longThing(`${m.id} code`, `${m.draft ? '' : `${codeOfPage('sealSigned')}\n\n`}${codeOfPage('seal')}`, 'lines'),
+  };
+}
+// Given a person in a chat, gives back the switch for their name, while seeing through is on.
+const seenPerson = (id, chat) => seeing && eye(`person ${id}`, () => ({ known: `It knows this person as ${id}. It does not know the name.`, held: longThing(`person ${id}`, call.held.chats.get(chat.id).names.get(id)) }));
+
+// Given the chat that is open, draws the line at the foot of the page, and the switches for the chat's name and for the other pages.
+function drawSee(chat) {
+  $('see').replaceChildren(...(seeing ? ['Choose one thing to see through.'] : []), button(seeing ? 'Done' : 'See through this page', () => { seeing = !seeing; windows.clear(); unfolded.clear(); render(); }, 'text'));
+  $('name-seen').hidden = !seeing || view !== 'chat';
+  $('page-seen').hidden = !seeing || !PAGES[view];
+  if (!$('name-seen').hidden) $('name-seen').replaceChildren(h('span', { className: 'small-print' }, 'The name of this chat '), ...eye(`name ${chat.id}`, () => ({ known: `It knows this chat as ${chat.id}. It does not know the name.`, held: longThing(`name ${chat.id}`, call.held.chats.get(chat.id).name) })));
+  if (!$('page-seen').hidden) $('page-seen').replaceChildren(h('span', { className: 'small-print' }, 'This page '), ...eye(`page ${view}`, () => ({ page: PAGES[view] })));
+}
+// Draws the switch for the box a person writes in, and what its words would leave this device as. Nothing is sent by it.
+async function showBox() {
+  $('box-seen').hidden = !seeing;
+  if (!seeing) return;
+  const text = $('box').value, chat = current;
+  const sealed = text.trim() && await call.wouldLeave(chat, text);
+  if ($('box').value !== text || current !== chat) return;
+  const empty = 'Type a word below. Nothing goes until you press Send.';
+  $('box-seen').replaceChildren(h('span', { className: 'small-print' }, 'What you write '), ...eye('box', () => ({ leaves: sealed ? longThing('box', sealed) : empty, bare: sealed ? longThing('bare', JSON.stringify({ text })) : empty })));
+}
+
 function aiState() {
   const me = state.me;
   if (me.panelAt && Date.now() - me.panelAt < 60000) return 'Your AI panel is connected.';
@@ -645,6 +749,7 @@ function render() {
   $('asking').hidden = !state.requests?.length || view === 'requests';
   $('asking').textContent = askingWords(waitingNow);
   $('asking').className = waitingNow ? 'cross small' : 'text';
+  drawSee(chat);
   $('chat').hidden = view !== 'chat';
   $('panel').hidden = view === 'chat';
   if (view !== 'chat') return renderPanel(chat);
@@ -663,7 +768,8 @@ function render() {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || box.dataset.chat !== chat.id;
   const where = box.scrollTop;
   const point = pointer(chat);
-  box.replaceChildren(...chat.messages.map((m) => { const el = entry(m, chat); if (point?.id === m.id) el.append(point.el); return el; }));
+  showBox();
+  box.replaceChildren(...chat.messages.map((m) => { const el = entry(m, chat); if (seeing) el.append(...eye(m.id, () => messageLayers(m, chat))); if (point?.id === m.id) el.append(point.el); return el; }));
   if (point && !point.id) box.append(point.el);
   if (!chat.messages.length) box.append(h('p', {}, chat.members.length ? 'Nothing has been said here yet.' : chat.owner ? 'Nobody else is here yet. Press Invite to send the link.' : 'Nobody else is here.'));
   box.scrollTop = atEnd ? box.scrollHeight : where;
@@ -675,7 +781,7 @@ function render() {
 // Rebuilt only when what it shows has changed, so that a field being typed in is left alone.
 function renderPanel(chat) {
   const me = state.me;
-  const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
+  const now = JSON.stringify([view, seeing, [...windows].map(([id, on]) => [id, ...on]), [...unfolded], current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
     view === 'share' && chat.group, view === 'details' && [chat.others, chat.stopped, chat.name, chat.askPrompt],
     view === 'connect' && [me.hasConnector, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
     view === 'requests' && [state.requests, letIn]]);
@@ -814,7 +920,7 @@ function sendToMyself() {
 // Whose code this person has compared, kept in this browser only. It is kept by id, so a tick never passes to anybody else who takes the name.
 const compared = new Set(recall('compared') ?? []);
 const compare = (id, same) => { same ? compared.add(id) : compared.delete(id); remember('compared', [...compared]); };
-const personRow = (name, code, id) => h('li', {}, h('b', {}, name), h('span', { className: 'code' }, code), id && check('We compared this code and it is the same', compared.has(id), (same) => compare(id, same)));
+const personRow = (name, code, id, seen) => h('li', {}, h('b', {}, name), h('span', { className: 'code' }, code), id && check('We compared this code and it is the same', compared.has(id), (same) => compare(id, same)), seen);
 
 function detailsView(chat) {
   const leave = leaving
@@ -828,7 +934,7 @@ function detailsView(chat) {
   return [
     h('div', {}, button('← Back to the chat', () => go('chat'), 'text')),
     h('h1', {}, chat.name),
-    h('ul', { className: 'people' }, personRow('You', state.me.code), chat.others.map((p) => personRow(p.name, p.code, p.id))),
+    h('ul', { className: 'people' }, personRow('You', state.me.code, null, seenPerson(state.me.id, chat)), chat.others.map((p) => personRow(p.name, p.code, p.id, seenPerson(p.id, chat)))),
     h('p', { className: 'small-print' }, 'Every message is signed on its writer’s own device, and the code beside a name stands for that signature. To be sure that somebody here is who you think, ask them to read out the code beside You on their screen, face to face or on a call. Tick it if it is the same. The tick is kept in this browser only.'),
     chat.owner ? h('div', {}, button('Invite', () => openShare(chat.id), 'go')) : null,
     h('h2', {}, 'AI answers'),
@@ -960,6 +1066,7 @@ $('write').onsubmit = async (e) => {
   try { await call(`chats/${chat}/messages`, { text }); await refresh(); $('messages').scrollTop = $('messages').scrollHeight; }
   catch (err) { toast(err.message); if (current === chat && !$('box').value) $('box').value = text; }
 };
+$('box').oninput = showBox;
 $('box').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('write').requestSubmit(); } };
 setInterval(() => { if (state?.me.name && !$('app').hidden && !document.hidden) render(); }, 30000);
 

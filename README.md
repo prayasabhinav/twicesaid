@@ -42,6 +42,10 @@ The cipher is AES-256-GCM, and the signatures are Ed25519 ([RFC 8032](https://ww
 - It sends you the chat page. Whoever runs it could change that page so that it copies what you type, or your keys, which open your chats and sign as you, and you are trusting them not to. The Claude Code panel comes from GitHub instead, so a change on the server does not change it.
 - If the server takes requests for an invitation, whoever runs it reads the name, the address or number and the line in each request, because they have to answer it.
 
+### Look for yourself
+
+Press *See through this page* at the foot of your chats. Each message, each name and the box you write in then gets a small switch. It shows what the server knows about that one thing, the locked text the server has, whether the signature is right, and whether the lock opens with a wrong key. The page draws all this itself, so it cannot prove that the page is honest.
+
 ### What no longer works
 
 An AI on another company's computers, such as claude.ai or a phone app, can no longer connect to the server, because the server would have to read your messages to it. Copy and paste works with all of them, and [an AI on your own computer can connect](#by-mcp) through a small program that runs there. The server refuses a database from version 0.3 or earlier, because its messages were not signed. The browser must be able to sign with Ed25519, which Chrome has done since version 137, Firefox since 129 and Safari since 17.
