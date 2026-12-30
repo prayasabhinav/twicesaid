@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { locksFor, newKey, open, pairWith, seal } from './client.mjs';
+import { codeOf, locksFor, newKey, newSelf, open, openSigned, pairWith, seal, sealSigned } from './client.mjs';
 
 const here = import.meta.dirname;
 
@@ -61,6 +61,7 @@ test('words written as a message, a draft, a question, a name and a chat are now
 
   assert.ok(existsSync(join(dir, 'a.db-wal')), 'the newest changes are in a file of their own, which is searched too');
   const chatKey = path.split('#')[1], keys = [first.own, farhad.own, chatKey, ai.split('#')[1]];
+  for (const who of [first, farhad]) { const { id, name } = (await who.raw('state')).me; keys.push((await open(who.own, ['me', id], name)).seed); }   // what each of them signs with
   const messageId = (await first.raw('state')).chats[0].messages[0].id;
   for (const [name, text] of Object.entries({ database: stored(), log: seen.log, requests: seen.sent })) {
     for (const word of [...secret, ...keys]) assert.ok(!text.includes(word), `${name}: ${word}`);
@@ -113,7 +114,7 @@ test('a server that moves things about is found out: a message put under another
 
 test('unlocked words are refused by the server', async (t) => {
   const { first } = await run(t);
-  await assert.rejects(first.raw('me', { name: 'Asha' }), /not locked/);
+  await assert.rejects(first.raw('me', { id: newKey(), name: 'Asha' }), /not locked/);
   await first.call('me', { name: 'Asha' });
   const { chatId } = await first.call('chats', { name: 'Seeds' });
   await assert.rejects(first.raw(`chats/${chatId}/messages`, { id: 'abcdefghijkl', sealed: 'plain words' }), /not locked/);
@@ -267,7 +268,7 @@ test('a limit: an old invitation is refused by the server, but it still opens th
   await first.call(`chats/${chatId}/messages`, { text: 'said after the link was turned off' });
   const db = new DatabaseSync(file), m = db.prepare('SELECT * FROM message').get();
   db.close();
-  assert.equal((await open(path.split('#')[1], ['message', chatId, m.id, m.sender_id, 0, 0], m.sealed)).text, 'said after the link was turned off');
+  assert.equal((await openSigned(path.split('#')[1], ['message', chatId, m.id, m.sender_id, 0, 0], m.sender_id, m.sealed)).text, 'said after the link was turned off');
 });
 
 test('a limit: the server could show a message at another time, or hold it back, and nobody is told', async (t) => {
@@ -281,17 +282,165 @@ test('a limit: the server could show a message at another time, or hold it back,
   assert.deepEqual((await first.call('state')).chats[0].messages.map((m) => m.text), ['three', 'one']);
 });
 
-test('a limit: somebody in the chat who also runs the server could write under another name; the server alone could not', async (t) => {
+// ---------- who wrote it ----------
+
+// A chat with Asha, who made it, and Ravi, who also has the server's file and the chat's key: everything a dishonest person who runs the server could have.
+async function insider(t) {
   const { first, person, fromLink, file } = await run(t);
   await first.call('me', { name: 'Asha' });
   const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
-  const ravi = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink), asha = (await first.raw('state')).me.id;
-  await ravi.call(`chats/${chatId}/messages`, { text: 'mine' });
-  const db = new DatabaseSync(file), forge = async (id, key) => db.prepare('INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES (?, ?, ?, 0, 0, ?, ?, 1)').run(id, chatId, asha, await seal(key, ['message', chatId, id, asha, 0, 0], { text: 'I never wrote this' }), Date.now());
-  await forge('forged-by-in', path.split('#')[1]);
-  await forge('forged-by-ou', newKey());
-  db.close();
-  assert.deepEqual((await first.call('state')).chats[0].messages.filter((m) => m.mine).map((m) => m.text), ['I never wrote this', 'This message could not be opened on this device.']);
+  const ravi = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink), key = path.split('#')[1];
+  const ids = { asha: (await first.raw('state')).me.id, ravi: (await ravi.raw('state')).me.id };
+  const seed = (await open(ravi.own, ['me', ids.ravi], (await ravi.raw('state')).me.name)).seed;   // Ravi's own
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  const plant = (id, sender, sealed) => db.prepare('INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES (?, ?, ?, 0, 0, ?, ?, 1)').run(id, chatId, sender, sealed, Date.now());
+  return { first, ravi, person, chatId, path, key, ids, seed, db, plant };
+}
+
+test('somebody in the chat who also runs the server cannot write under another name', async (t) => {
+  const { first, chatId, key, ids, seed, plant } = await insider(t);
+  await first.call(`chats/${chatId}/messages`, { text: 'I did write this' });
+  const place = (id) => ['message', chatId, id, ids.asha, 0, 0], words = { text: 'I never wrote this' };
+  plant('no-signature', ids.asha, await seal(key, place('no-signature'), words));
+  plant('empty-signed', ids.asha, await seal(key, place('empty-signed'), { said: JSON.stringify(words), sign: '' }));
+  plant('signed-by-in', ids.asha, await sealSigned(key, seed, place('signed-by-in'), words));
+  plant('no-key-at-al', ids.asha, await sealSigned(newKey(), newKey(), place('no-key-at-al'), words));
+  const signed = 'This message is not shown, because the person it is said to be from did not sign it.';
+  assert.deepEqual((await first.call('state')).chats[0].messages.map((m) => m.text), ['I did write this', signed, signed, signed, 'This message could not be opened on this device.']);
+});
+
+test('a message somebody did sign cannot be changed, or put in another place, by an insider with the server', async (t) => {
+  const { first, ravi, chatId, key, ids, db, plant } = await insider(t);
+  await first.call(`chats/${chatId}/messages`, { text: 'Bring two tins' });
+  const m = db.prepare('SELECT * FROM message').get(), place = (id) => ['message', chatId, id, ids.asha, 0, 0], real = await open(key, place(m.id), m.sealed);
+  const show = async (id, value) => { plant(id, ids.asha, await seal(key, place(id), value)); return null; };
+  await show('other-place1', real);   // the true words and signature, as another message
+  const swap = async (value, about = place(m.id)) => { db.prepare('UPDATE message SET sealed = ? WHERE id = ?').run(await seal(key, about, value), m.id); return (await first.call('state')).chats[0].messages.find((one) => one.id === m.id).text; };
+  assert.equal(await swap(real), 'Bring two tins', 'the same thing locked again still opens');
+  assert.match(await swap({ ...real, said: real.said.replace('two', 'ten') }), /did not sign/);
+  const bent = Buffer.from(real.sign, 'base64url'); bent[40] ^= 1;
+  assert.match(await swap({ ...real, sign: bent.toString('base64url') }), /did not sign/);
+  assert.match((await first.call('state')).chats[0].messages.find((one) => one.id === 'other-place1').text, /did not sign/);
+  // Marked as an AI's, which its writer did not say.
+  db.prepare('UPDATE message SET by_claude = 1 WHERE id = ?').run(m.id);
+  assert.match(await swap(real, ['message', chatId, m.id, ids.asha, 1, 0]), /did not sign/);
+});
+
+test('nobody can be given another name: one that its owner did not sign is not shown', async (t) => {
+  const { first, ravi, chatId, key, ids, seed, db } = await insider(t);
+  const name = async (value) => db.prepare('UPDATE called SET name = ? WHERE person_id = ?').run(value, ids.asha);
+  const sees = async () => (await ravi.call('state')).chats[0].members;
+  assert.deepEqual(await sees(), ['Asha']);
+  await name(await sealSigned(key, seed, ['name', chatId, ids.asha], 'Meera'));
+  assert.deepEqual(await sees(), ['Somebody']);
+  await name(await seal(key, ['name', chatId, ids.asha], 'Meera'));
+  assert.deepEqual(await sees(), ['Somebody']);
+});
+
+test('the short code is the same on both screens, and another person under the same name has another', async (t) => {
+  const { first, ravi, person, chatId, path, ids } = await insider(t);
+  const [asha, his] = [await first.call('state'), await ravi.call('state')];
+  assert.match(asha.me.code, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
+  assert.equal(his.chats[0].others[0].code, asha.me.code);
+  assert.equal(asha.chats[0].others[0].code, his.me.code);
+  assert.notEqual(asha.me.code, his.me.code);
+  // Ravi loses his key and comes back as a new person. The old one is told apart from the new, and the code is not the old one.
+  const back = person(ravi.key);
+  await back.call('afresh', { name: 'Ravi' });
+  await back.call(`invite/${path.slice(3)}`, {});
+  const [now] = (await first.call('state')).chats[0].others;
+  assert.equal(now.name, 'Ravi (2)');
+  assert.notEqual(now.id, ids.ravi);
+  assert.notEqual(now.code, his.me.code);
+});
+
+test('nobody can come in under an id that is in use, and an id has to be the seed’s own', async (t) => {
+  const { person, path, ids, ravi, key, chatId } = await insider(t);
+  const other = newKey(), self = await newSelf(other, 'Meera');
+  await assert.rejects(person('none').raw(`invite/${path.slice(3).split('#')[0]}`, { id: ids.asha, me: self.record, key: await seal(other, ['chat key', chatId], key), name: self.record }), /Load the page again/);
+  await assert.rejects(ravi.raw('afresh', { id: ids.asha, name: self.record }), /Load the page again/);
+  assert.equal((await ravi.call('state')).chats.length, 1, 'refused before anything was lost');
+});
+
+test('a second page that was open before the first person had a name goes on hearing of changes', async (t) => {
+  const { first, at } = await run(t);
+  const stop = new AbortController(), res = await fetch(`${at}/api/events`, { headers: { Cookie: `key=${first.key}` }, signal: stop.signal }), heard = res.body.getReader();
+  const until = async (word) => { for (let got = ''; !got.includes(word);) got += new TextDecoder().decode((await heard.read()).value); };
+  await until('open');
+  await first.call('me', { name: 'Asha' });   // the id changes here
+  await until('changed');
+  await first.call('chats', { name: 'Seeds' });
+  await until('changed');
+  stop.abort();
+});
+
+test('in the browser: both see the same code, a tick stays in that browser, and a checked name carries a mark', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execFileSync('npm', ['root', '-g']).toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const { first, person, fromLink, at } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  const link = (await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink, ravi = fromLink(link);
+  await ravi.call(`chats/${chatId}/messages`, { text: 'Two tins will do.' });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  const page = async (address, width) => {
+    const tab = await (await browser.newContext({ viewport: { width, height: 844 } })).newPage();
+    tab.on('pageerror', (e) => assert.fail(e.message));
+    await tab.goto(at + address);
+    await tab.getByText('Two tins will do.').filter({ visible: true }).first().waitFor();
+    return tab;
+  };
+  const shot = async (tab, name) => process.env.SHOTS && tab.screenshot({ path: join(process.env.SHOTS, name), fullPage: true });
+  const details = async (tab) => { await tab.getByRole('button', { name: 'More' }).click(); await tab.locator('.people').waitFor(); return tab.locator('.people .code').allInnerTexts(); };
+  const hers = await page(`/k/${first.key}#${first.own}`, 1280), his = await page(link, 390);
+  const [herOwn, ravis] = await details(hers), [hisOwn, ashas] = await details(his);
+  assert.deepEqual([herOwn, hisOwn], [ashas, ravis]);
+  assert.match(herOwn, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
+  await hers.getByLabel('We compared this code and it is the same').check();
+  await shot(hers, 'codes-1280.png'); await shot(his, 'codes-390.png');
+  await hers.reload();
+  await hers.locator('.msg .same').waitFor();
+  await shot(hers, 'marked-1280.png');
+  assert.equal(await his.locator('.same').count(), 0);
+  await details(hers);
+  await hers.getByLabel('We compared this code and it is the same').uncheck();
+  await hers.getByRole('button', { name: 'Back to the chat' }).click();
+  assert.equal(await hers.locator('.same').count(), 0);
+});
+
+test('the signatures are Ed25519 as published: the panel’s library, the platform and Python agree', async (t) => {
+  const { getPublicKeyAsync, signAsync, verifyAsync } = await import('./panel/hooks/vendor/noble-ed25519-3.3.0.js');
+  // RFC 8032, section 7.1, test 3.
+  const un = (hex) => new Uint8Array(Buffer.from(hex, 'hex')), seed = un('c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7'), words = un('af82');
+  const id = 'fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025';
+  const signature = '6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a';
+  assert.equal(Buffer.from(await getPublicKeyAsync(seed)).toString('hex'), id);
+  assert.equal(Buffer.from(await signAsync(words, seed)).toString('hex'), signature);
+  assert.ok(await verifyAsync(un(signature), words, un(id), { zip215: false }));
+
+  // What client.mjs signs with the platform, the library accepts, and refuses with any byte changed.
+  const key = newKey(), me = await newSelf(newKey(), 'Asha'), about = ['message', 'c', 'm', me.id, 0, 0], text = 'बीज सूखे रखें';
+  assert.equal(Buffer.from(await getPublicKeyAsync(Buffer.from(me.seed, 'base64url'))).toString('base64url'), me.id);
+  const { said, sign } = await open(key, about, await sealSigned(key, me.seed, about, { text }));
+  const bytes = new TextEncoder().encode(JSON.stringify(['twicesaid signed 1', ...about, said])), s = new Uint8Array(Buffer.from(sign, 'base64url')), p = new Uint8Array(Buffer.from(me.id, 'base64url'));
+  assert.ok(await verifyAsync(s, bytes, p, { zip215: false }));
+  for (const at of [0, 31, 32, 63]) { const bent = s.slice(); bent[at] ^= 1; assert.equal(await verifyAsync(bent, bytes, p, { zip215: false }), false, `byte ${at}`); }
+  // And what the library signs, client.mjs accepts.
+  const theirs = await seal(key, about, { said, sign: Buffer.from(await signAsync(bytes, new Uint8Array(Buffer.from(me.seed, 'base64url')))).toString('base64url') });
+  assert.deepEqual(await openSigned(key, about, me.id, theirs), { text });
+
+  try { execFileSync('python3', ['-c', 'import cryptography'], { stdio: 'ignore' }); } catch { return t.diagnostic('Python with its cryptography package is not installed'); }
+  assert.equal(execFileSync('python3', ['-c', `
+import sys, base64, hashlib, json
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+d = lambda x: base64.urlsafe_b64decode(x + '=' * (-len(x) % 4))
+Ed25519PublicKey.from_public_bytes(d(sys.argv[1])).verify(d(sys.argv[2]), base64.b64decode(sys.argv[3]))
+n = int.from_bytes(hashlib.sha256(json.dumps(['twicesaid code 1', sys.argv[1]], separators=(',', ':')).encode()).digest()[:10], 'big')
+c = ''.join('ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n >> 5 * i & 31] for i in range(15, -1, -1))
+print('-'.join(c[i:i + 4] for i in range(0, 16, 4)))`, me.id, sign, Buffer.from(bytes).toString('base64')]).toString().trim(), await codeOf(me.id));
 });
 
 test('somebody who joins later is given nothing that was written before', async (t) => {

@@ -25,18 +25,26 @@ There are two kinds of key, each made at random on somebody's device:
 - **A chat's key** locks its messages and names. It travels in the invitation link, after the `#`, and a browser does not send that part of a link to the server. Anybody who gets the whole link while it still works can join the chat and read what is sent from then on.
 - **Your own key** locks your name, your drafts and your copies of the chats' keys. It is in your own link, after the `#`, and is kept in your browser. If you lose the link and have no browser where the chats still open, nobody can get them back, and that includes whoever runs the server.
 
-The cipher is AES-256-GCM. Browsers and Node have it built in. Claude Code gives a panel no such cipher, so the panel carries three unchanged files of [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) 2.5.0, a library that Cure53 audited at version 1.0.0 in 2024. All the locking is in one file, [`client.mjs`](client.mjs), and [`locks.test.mjs`](locks.test.mjs) searches the database, the log and the requests for words and keys it knows were used, and fails if it finds one. Nobody outside has examined how Twicesaid uses the cipher.
+### Who wrote a message
+
+Everybody in a chat has the same key. If a message opens, you know that somebody with the key locked it, but not who. For this reason your device also signs every message you send, and your name in each chat. It makes a signing key for this and keeps that locked with your own key, so only somebody who has your own link can sign as you. The other people's devices check each signature, and they do not show a message that its writer did not sign. I run the server, and even in a chat that I am in, I cannot send a message as you.
+
+A signature cannot tell you who a person is. Anybody can type *Asha* when they join, and I could too. So each person also has a short code, which is worked out from their signing key. Press *More* in a chat to see your own code and everybody else's. Ask the other person to read out theirs, face to face or on a call, and tick it if it is the same as the one you see. If they lose their key and start again they get a new code, so compare it again.
+
+### What it is made of
+
+The cipher is AES-256-GCM, and the signatures are Ed25519 ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032)). Browsers and Node already include the two. A Claude Code panel cannot use them, so it carries three unchanged files of [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) 2.5.0, a library that Cure53 audited at version 1.0.0 in 2024, and one unchanged file of [@noble/ed25519](https://github.com/paulmillr/noble-ed25519) 3.3.0. Everything Twicesaid does with them is in one file, [`client.mjs`](client.mjs), and [`locks.test.mjs`](locks.test.mjs) sends words it knows, then looks for them and for the keys in the database, the log and the requests, and fails if any turn up. It also tries to send a message as somebody else, as a person could who runs the server and has the chat's key, and fails if that works. Nobody outside has examined how Twicesaid uses the cipher or the signatures.
 
 ### What the server still knows
 
 - It knows which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. It needs these to deliver the messages. Like any website, it can see the network address you come from.
-- It could hold back a message, delay it or drop it.
-- It sends you the chat page. Whoever runs it could change that page so that it copies what you type, and you are trusting them not to. The Claude Code panel comes from GitHub instead, so a change on the server does not change it.
+- It could hold back a message, drop it, or show it at another time. The signature does not cover the time.
+- It sends you the chat page. Whoever runs it could change that page so that it copies what you type, or your keys, which open your chats and sign as you, and you are trusting them not to. The Claude Code panel comes from GitHub instead, so a change on the server does not change it.
 - If the server takes requests for an invitation, whoever runs it reads the name, the address or number and the line in each request, because they have to answer it.
 
 ### What no longer works
 
-An AI on another company's computers, such as claude.ai or a phone app, can no longer connect to the server, because the server would have to read your messages to it. Copy and paste works with all of them, and [an AI on your own computer can connect](#by-mcp) through a small program that runs there. A database from version 0.2 or earlier, whose messages could be read, is refused.
+An AI on another company's computers, such as claude.ai or a phone app, can no longer connect to the server, because the server would have to read your messages to it. Copy and paste works with all of them, and [an AI on your own computer can connect](#by-mcp) through a small program that runs there. The server refuses a database from version 0.3 or earlier, because its messages were not signed. The browser must be able to sign with Ed25519, which Chrome has done since version 137, Firefox since 129 and Safari since 17.
 
 ## Install
 
@@ -173,7 +181,7 @@ In Docker the first link is printed in the log, so treat that log as private.
 |---|---|---|
 | `PORT` | the port to listen on | 8811 |
 | `HOST` | the address to listen on | 127.0.0.1, this computer only |
-| `CHAT_DB` | the database file. One from version 0.2 or earlier is refused and left as it was, so give a new name | `twicesaid.db` |
+| `CHAT_DB` | the database file. One from version 0.3 or earlier is refused and left as it was, so give a new name | `twicesaid.db` |
 | `CHAT_URL` | the public address, for the first link | the local address |
 | `CHAT_REQUESTS` | set it to `1`, and the start page lets a visitor ask for an invitation, which the first person on the server answers or refuses | everything is by invitation |
 | `CHAT_NOTIFY_TO` | the address told when somebody asks for an invitation | no mail is sent |
@@ -186,12 +194,12 @@ Measured with `node load.mjs`, which makes up 40 people who send 200 messages be
 
 | What | Size |
 |---|---|
-| the page, loaded once | 147 KB, or 40 KB compressed |
+| the page, loaded once | 159 KB, or 45 KB compressed |
 | two fonts, loaded once | 27 KB |
-| the whole session, all 40 pages | 12.5 MB |
-| one page opened after the 200 messages | 126 KB |
+| the whole session, all 40 pages | 11.4 MB |
+| one page opened after the 200 messages | 182 KB |
 
-The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to 1.7 MB an hour for each panel left open. Locked words cannot be compressed, so a session weighs about two and a half times what it did before messages were locked.
+The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to 1.0 MB an hour for each panel left open. Locked words cannot be compressed, so a session weighs more than twice what it did before messages were locked.
 
 ## Tests
 

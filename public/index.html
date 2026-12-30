@@ -144,8 +144,11 @@ ol.steps li > * + * { margin-top: 8px; }
 .choices.two button { justify-content: center; text-align: center; }
 .message { white-space: pre-wrap; user-select: text; }
 .asker { border-top: 1.5px solid var(--rule); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
-.people { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.people li { border: 1px solid var(--rule); border-radius: 20px; padding: 3px 12px; }
+.people { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--rule); }
+.people li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.people .code { font-family: var(--mono); font-size: 15px; white-space: nowrap; }
+.people .check { flex-basis: 100%; font-size: 15px; }
+.same { color: var(--navy); font-weight: 600; }
 details { border-top: 1.5px solid var(--rule); padding-top: 4px; }
 details > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 details > * + * { margin-top: 10px; }
@@ -605,7 +608,7 @@ function entry(m, chat) {
   const name = m.mine ? state.me.name : m.from;
   return h('article', { className: `msg${m.byAI ? ' ai' : ''}${m.mine ? ' mine' : ''}${m.draft ? ' draft' : ''}${fresh ? ' fresh' : ''}` },
     h('div', { className: 'face', ariaHidden: 'true' }, [...name][0].toUpperCase()),
-    h('div', { className: 'who' }, h('b', {}, m.mine ? 'You' : m.from), ` ${when(m.at)}`),
+    h('div', { className: 'who' }, h('b', {}, m.mine ? 'You' : m.from), !m.mine && compared.has(m.sender) && h('span', { className: 'same', title: 'You have compared codes with this person.' }, ' ✓'), ` ${when(m.at)}`),
     m.byAI ? h('div', { className: 'card' }, h('div', { className: 'label' }, m.draft ? 'My AI, a draft only you can see' : who(m)), inside(m))
       : h('div', { className: 'text' }, m.text),
     m.missed.length ? h('div', { className: 'missed' }, `Did not reach ${list(m.missed)}, who stopped messages.`) : null,
@@ -673,7 +676,7 @@ function render() {
 function renderPanel(chat) {
   const me = state.me;
   const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
-    view === 'share' && chat.group, view === 'details' && [chat.members, chat.stopped, chat.name, chat.askPrompt],
+    view === 'share' && chat.group, view === 'details' && [chat.others, chat.stopped, chat.name, chat.askPrompt],
     view === 'connect' && [me.hasConnector, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
     view === 'requests' && [state.requests, letIn]]);
   if (now === shown) return;
@@ -808,6 +811,11 @@ function sendToMyself() {
   });
 }
 
+// Whose code this person has compared, kept in this browser only. It is kept by id, so a tick never passes to anybody else who takes the name.
+const compared = new Set(recall('compared') ?? []);
+const compare = (id, same) => { same ? compared.add(id) : compared.delete(id); remember('compared', [...compared]); };
+const personRow = (name, code, id) => h('li', {}, h('b', {}, name), h('span', { className: 'code' }, code), id && check('We compared this code and it is the same', compared.has(id), (same) => compare(id, same)));
+
 function detailsView(chat) {
   const leave = leaving
     ? [h('p', {}, `Your messages stay for the others, and you stop seeing this chat.${chat.owner ? ' It stays for them. You started it, so after you go nobody can invite others to it, change what it asks or delete it.' : ''}`),
@@ -820,7 +828,8 @@ function detailsView(chat) {
   return [
     h('div', {}, button('← Back to the chat', () => go('chat'), 'text')),
     h('h1', {}, chat.name),
-    h('ul', { className: 'people' }, ['You', ...chat.members].map((n) => h('li', {}, n))),
+    h('ul', { className: 'people' }, personRow('You', state.me.code), chat.others.map((p) => personRow(p.name, p.code, p.id))),
+    h('p', { className: 'small-print' }, 'Every message is signed on its writer’s own device, and the code beside a name stands for that signature. To be sure that somebody here is who you think, ask them to read out the code beside You on their screen, face to face or on a call. Tick it if it is the same. The tick is kept in this browser only.'),
     chat.owner ? h('div', {}, button('Invite', () => openShare(chat.id), 'go')) : null,
     h('h2', {}, 'AI answers'),
     chat.owner ? check('Ask for the prompt with every AI answer', chat.askPrompt, (on) => act(`chats/${chat.id}/asking`, { on }))

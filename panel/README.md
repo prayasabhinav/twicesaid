@@ -21,7 +21,7 @@ At the prompt of a Claude Code session in a terminal, type `/plugin install twic
 
 ## Who can read the chat
 
-The panel locks and opens messages on your computer, and the chat server never gets the key, so whoever runs the server cannot read them. A mod is given no cipher by Claude Code, so AES-256-GCM comes from three unchanged files of @noble/ciphers 2.5.0, in `hooks/noble/`. The [README of the whole](../README.md#the-server-cannot-read-the-chats) says how it works and what the server still knows.
+The panel locks and opens messages on your computer, and the chat server never gets the key, so whoever runs the server cannot read them. A mod is given no cipher by Claude Code, so AES-256-GCM comes from three unchanged files of @noble/ciphers 2.5.0, in `hooks/noble/`. The signatures come from one unchanged file of @noble/ed25519 3.3.0, in `hooks/vendor/`. The panel signs what you send and does not show a message that its writer did not sign. The short codes that two people compare are on the chat page, under *More*. The [README of the whole](../README.md#the-server-cannot-read-the-chats) says how it works and what the server still knows.
 
 ## What it does not do
 

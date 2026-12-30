@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { serve } from './server.mjs';
-import { newKey, seal } from './client.mjs';
+import { newKey, newSelf, seal, sealSigned } from './client.mjs';
 
 let chromium;
 try { ({ chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')); } catch {}
@@ -26,11 +26,12 @@ async function chat(t) {
   await start();
   db = new DatabaseSync(file);
   const key = newKey(), own = { p1: newKey(), p2: newKey() };
-  db.prepare("INSERT INTO chat (id, name, owner_id, ask_prompt) VALUES ('c', ?, 'p1', 0)").run(await seal(key, ['chat name', 'c'], 'Seeds'));
-  for (const [id, name] of [['p1', 'Asha'], ['p2', 'Ravi']]) {
-    db.prepare('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)').run(id, await seal(own[id], ['me', id], name), createHash('sha256').update(id).digest('hex'));
-    db.prepare("INSERT INTO member (chat_id, person_id, key) VALUES ('c', ?, ?)").run(id, await seal(own[id], ['chat key', 'c'], key));
-    db.prepare("INSERT INTO called (chat_id, person_id, name) VALUES ('c', ?, ?)").run(id, await seal(key, ['name', 'c', id], name));
+  const people = { p1: await newSelf(own.p1, 'Asha'), p2: await newSelf(own.p2, 'Ravi') };
+  db.prepare("INSERT INTO chat (id, name, owner_id, ask_prompt) VALUES ('c', ?, ?, 0)").run(await seal(key, ['chat name', 'c'], 'Seeds'), people.p1.id);
+  for (const [link, { id, name, seed, record }] of Object.entries(people)) {
+    db.prepare('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)').run(id, record, createHash('sha256').update(link).digest('hex'));
+    db.prepare("INSERT INTO member (chat_id, person_id, key) VALUES ('c', ?, ?)").run(id, await seal(own[link], ['chat key', 'c'], key));
+    db.prepare("INSERT INTO called (chat_id, person_id, name) VALUES ('c', ?, ?)").run(id, await sealSigned(key, seed, ['name', 'c', id], name));
   }
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const open = async (id) => {
@@ -49,7 +50,7 @@ async function chat(t) {
     while (JSON.stringify(await got()) !== JSON.stringify(want) && Date.now() < until) await page.waitForTimeout(100);
     assert.deepEqual(await got(), want);
   };
-  return { db, key, open, say, shows, start, stop, port: () => port };
+  return { db, key, people, open, say, shows, start, stop, port: () => port };
 }
 
 test('after the network drops and returns, and after a restart, a page shows each message once', { skip }, async (t) => {
@@ -71,7 +72,7 @@ test('after the network drops and returns, and after a restart, a page shows eac
 });
 
 test('after a spell of error pages, as during a deploy, a page catches up with nobody writing', { skip }, async (t) => {
-  const { db, key, open, shows, start, stop, port } = await chat(t);
+  const { db, key, people, open, shows, start, stop, port } = await chat(t);
   const asha = await open('p1');
   await stop();
   const bad = createServer((req, res) => { res.statusCode = 502; res.end('<h1>502</h1>'); }).listen(port());
@@ -79,6 +80,6 @@ test('after a spell of error pages, as during a deploy, a page catches up with n
   bad.closeAllConnections();
   await new Promise((r) => bad.close(r));
   await start();
-  db.prepare("INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES ('m', 'c', 'p1', 0, 0, ?, 1, 1)").run(await seal(key, ['message', 'c', 'm', 'p1', 0, 0], { text: 'line-9' }));
+  db.prepare("INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES ('m', 'c', ?, 0, 0, ?, 1, 1)").run(people.p1.id, await sealSigned(key, people.p1.seed, ['message', 'c', 'm', people.p1.id, 0, 0], { text: 'line-9' }));
   await shows(asha, ['line-9']);
 });

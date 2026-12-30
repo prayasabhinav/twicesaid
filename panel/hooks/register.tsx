@@ -6,12 +6,17 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { isKey, locksFor, pairWith, useCipher } from './client.js'
 import { gcm } from './noble/aes.js'
+import { getPublicKeyAsync, signAsync, verifyAsync } from './vendor/noble-ed25519-3.3.0.js'
 import type { Chat, Hold, Invited, Message, Offer, View } from '../types'
 
-// A mod is given no AES by Claude Code, so it comes from @noble/ciphers 2.5.0, whose files are in noble/ unchanged.
+// A mod is given neither AES nor signatures by Claude Code. They come from @noble/ciphers 2.5.0, in noble/, and @noble/ed25519 3.3.0, in vendor/, both unchanged.
+// zip215: false asks for the check exactly as RFC 8032 has it.
 useCipher({
   encrypt: async (key: Uint8Array, iv: Uint8Array, about: Uint8Array, bytes: Uint8Array) => gcm(key, iv, about).encrypt(bytes),
   decrypt: async (key: Uint8Array, iv: Uint8Array, about: Uint8Array, bytes: Uint8Array) => gcm(key, iv, about).decrypt(bytes),
+  publicOf: getPublicKeyAsync,
+  sign: async (seed: Uint8Array, bytes: Uint8Array) => signAsync(bytes, seed),
+  verify: async (publicHalf: Uint8Array, signature: Uint8Array, bytes: Uint8Array) => verifyAsync(signature, bytes, publicHalf, { zip215: false }),
 })
 
 // A closing quotation mark: said once by the AI, in outline, and once by its person.
@@ -123,17 +128,25 @@ function merge(held: Chat[], next: Answer): Chat[] {
   })
 }
 
-async function refresh($: EngineInterface) {
-  const old = await read($, view)
+// One reading at a time. The next begins when the one before is in, so it asks only for what came after.
+let reading: Promise<void> = Promise.resolve(), waiting = 0
+function refresh($: EngineInterface): Promise<void> {
+  waiting++
+  return (reading = reading.catch(() => {}).then(() => readNews($)).finally(() => { waiting-- }))
+}
+async function readNews($: EngineInterface) {
+  const old = await read($, view), link = await held($)
   if (!old.isOn) return
   let next: View
   try {
     const answer: Answer = await call($, old.rev ? `state?since=${old.rev}` : 'state')
     const chats = merge(old.chats, answer).map(({ fresh, ...chat }: Chat & { fresh?: boolean }) => chat)
-    next = { isOn: true, problem: '', me: answer.me.name, at: (await held($))!.at, chats, rev: answer.rev }
+    next = { isOn: true, problem: '', me: answer.me.name, at: link!.at, chats, rev: answer.rev }
   } catch (error) {
     next = { ...old, problem: (error as Error).message }
   }
+  // Signed out, or in as somebody else, while the answer was on its way: it is not for this person any more.
+  if ((await held($))?.key !== link?.key) return
   // A count that moved for somebody else changes nothing here, so nothing is redrawn.
   if (JSON.stringify({ ...next, rev: old.rev }) === JSON.stringify(old)) return
   const known = new Set(old.chats.flatMap(c => c.messages.map(m => m.id)))
@@ -176,7 +189,7 @@ export const register: Register = on => {
         required: ['chat', 'text'],
       },
     })
-    $.clock.every(2000, () => refresh($))
+    $.clock.every(2000, () => (waiting ? undefined : refresh($)))
     return next(e)
   })
 

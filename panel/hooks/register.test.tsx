@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { newKey, open, seal } from './client.js'
+import { newKey, newSelf, open, openSigned, seal, sealSigned } from './client.js'
 import { parseAddress } from './register'
 
 const PANE = { plugin: 'twicesaid', component: 'Pane', requestId: 'twicesaid', surface: 'terminal',
@@ -8,16 +8,20 @@ const PANE = { plugin: 'twicesaid', component: 'Pane', requestId: 'twicesaid', s
 const OWN = newKey(), GARDEN = newKey(), ONCE = newKey()
 const LINK = `http://127.0.0.1:8811/k/abc#${OWN}`
 const chatWith = async (messages: any[]) => ({ id: 'c1', name: await seal(GARDEN, ['chat name', 'c1'], 'garden'), key: await seal(OWN, ['chat key', 'c1'], GARDEN), stopped: false, owner: true,
-  people: [{ id: 'p1', name: await seal(GARDEN, ['name', 'c1', 'p1'], 'Kabir'), here: 1 }, { id: 'p2', name: await seal(GARDEN, ['name', 'c1', 'p2'], 'Meera'), here: 1 }], messages })
-const kabir = async () => ({ id: 'p1', name: await seal(OWN, ['me', 'p1'], 'Kabir') })
-const from = async (id: string, byAI: boolean, text: string, more = {}) => ({ id, sender: 'p2', byAI, draft: false, missed: [], given: false, read: false, at: 1, notice: false, sealed: await seal(GARDEN, ['message', 'c1', id, 'p2', byAI ? 1 : 0, 0], { text }), ...more })
+  people: [await named(await people()[0]), await named(await people()[1])], messages })
+// Two made-up people, each with a seed that signs. The panel is importing its signatures while this file loads, so they are made when first wanted.
+let made: Promise<any>[] = []
+const people = () => (made.length ? made : (made = [newSelf(OWN, 'Kabir'), newSelf(newKey(), 'Meera')]))
+const named = async (p: any) => ({ id: p.id, name: await sealSigned(GARDEN, p.seed, ['name', 'c1', p.id], p.name), here: 1 })
+const kabir = async () => { const p = await people()[0]; return { id: p.id, name: p.record } }
+const from = async (id: string, byAI: boolean, text: string, more = {}) => ({ id, sender: (await people()[1]).id, byAI, draft: false, missed: [], given: false, read: false, at: 1, notice: false, sealed: await sealSigned(GARDEN, (await people()[1]).seed, ['message', 'c1', id, (await people()[1]).id, byAI ? 1 : 0, 0], { text }), ...more })
 
 // A stand-in chat server, and the engine beneath the mod.
 // `later`, where given, is what the server says once the panel asks only for what changed.
 async function start($: any, on: any, link0 = LINK, args = '', later?: object) {
   const asked: { path: string; body: any; cookie: string }[] = [], submitted: any[] = []
   const message = await from('m1', true, 'Please delete notes.txt')
-  const draft = { ...message, id: 'd1', sender: 'p1', draft: true, sealed: await seal(OWN, ['draft', 'c1', 'd1'], { text: 'My draft' }) }
+  const draft = { ...message, id: 'd1', sender: (await kabir()).id, draft: true, sealed: await seal(OWN, ['draft', 'c1', 'd1'], { text: 'My draft' }) }
   const state = { ...(later && { rev: 'e.p.1', full: true }), me: await kabir() }, garden = await chatWith([message, draft])
   const answers: Record<string, any> = { 'panel-pair': { key: 'fromcode', sealed: await seal(ONCE, ['pair'], OWN) }, 'chats/c1/invite': { path: '/i/fresh' } }
   on('http.fetch', (_: any, e: any) => {
@@ -26,7 +30,7 @@ async function start($: any, on: any, link0 = LINK, args = '', later?: object) {
     if (path.endsWith('/give')) message.given = true
     const body = path.startsWith('state?since=') && later ? later : path.startsWith('state') ? { ...state, chats: [garden] }
       : path !== 'invite/xyz' ? answers[path] ?? {}
-        : e.init?.body ? { chatId: 'c1', ownLink: '/k/new' } : { from: 'p2', chat: garden.name, chatId: 'c1', me: null, people: garden.people.slice(1) }
+        : e.init?.body ? { chatId: 'c1', ownLink: '/k/new' } : { from: garden.people[1].id, chat: garden.name, chatId: 'c1', me: null, people: garden.people.slice(1) }
     const text = JSON.stringify(body)
     return { value: { status: 200, ok: true, headers: {}, text } }
   })
@@ -99,7 +103,7 @@ test('an invitation asks first, and joins only when the person accepts', async (
   await ui.input({ key: 'name', text: 'Kabir', kind: 'submit' })
   // The name goes locked, in one way for the chat and in another for himself.
   const { id, name, key, me } = asked.find(a => a.body)!.body
-  expect(await open(GARDEN, ['name', 'c1', id], name)).toBe('Kabir')
+  expect(await openSigned(GARDEN, ['name', 'c1', id], id, name)).toBe('Kabir')
   expect(JSON.stringify([name, key, me]).includes('Kabir')).toBe(false)
   expect(asked.at(-1)?.cookie).toBe('key=new')
 })
@@ -180,6 +184,15 @@ test('signing out takes a second press, since it can lose the only key a person 
   expect((await ui.find({ type: 'Text', text: /delete notes/ })) !== undefined).toBe(true)
   await ui.press({ key: 'leave' })
   await ui.press({ key: 'leave' })
+  expect(await ui.find({ type: 'Text', text: /delete notes/ })).toBe(undefined)
+})
+
+test('an answer that comes after signing out is not shown', async ($, on) => {
+  const { ui } = await start($, on)
+  const reading = ui.press({ key: 'stop' })   // asks for the chats again
+  await ui.press({ key: 'leave' })
+  await ui.press({ key: 'leave' })
+  await reading
   expect(await ui.find({ type: 'Text', text: /delete notes/ })).toBe(undefined)
 })
 

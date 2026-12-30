@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { serve } from './server.mjs';
 import { framed, merge } from './words.mjs';
-import { locksFor, newKey, open as unlock, pairWith, seal } from './client.mjs';
+import { locksFor, newKey, newSelf, open as unlock, pairWith, seal } from './client.mjs';
 import { isAddress, rawMessage } from './mail.mjs';
 
 const file = join(mkdtempSync(join(tmpdir(), 'twicesaid-')), 'test.db');
@@ -340,7 +340,7 @@ test("17. the panel's code works once, only for the panel, and its key can be ta
   await assert.rejects(pairPanel(late), /does not work/);
   assert.equal((await stateOf(people.ravi)).me.panelAt, null);
   const res = await fetch(`${at}/api/state`, { headers: { Cookie: `key=${paired.key}`, 'X-Panel': '1' } });
-  assert.equal(await unlock(paired.own, ['me', (await stateOf(people.ravi)).me.id], (await res.json()).me.name), 'Ravi');
+  assert.equal((await unlock(paired.own, ['me', (await stateOf(people.ravi)).me.id], (await res.json()).me.name)).name, 'Ravi');
   assert.ok((await stateOf(people.ravi)).me.panelAt, 'the page can say that the panel is connected');
   await request(people.ravi, 'panel-off', {});
   assert.equal((await request({ key: paired.key }, 'state')).status, 401);
@@ -550,12 +550,20 @@ test('22. a page that asks what changed gets only that, and ends up showing what
   await new Promise((r) => server.once('listening', r));
   at = `http://127.0.0.1:${server.address().port}`;
   assert.deepEqual((await catchUp()).slice(1), [1, 1]);
-  // Names and keys do not travel twice; a page that has lost them asks for everything and shows the same.
-  const again = (await plain(people.asha, `state?since=${windows[1].held.rev}`)).body.chats.find((c) => c.id === room);
-  assert.ok(!again.key && !again.name && again.people.length === 3 && again.people.every((p) => !p.name));
+  // Names, keys and the list of people do not travel twice; a page that has lost them asks for everything and shows the same.
+  const news = async () => (await plain(people.asha, `state?since=${windows[1].held.rev}`)).body.chats.find((c) => c.id === room);
+  assert.deepEqual([(await news()).key, (await news()).name, (await news()).people], [undefined, undefined, undefined]);
   const lost = await locks(people.asha)(`state?since=${windows[1].held.rev}`);
   assert.equal(lost.full, true);
   assert.deepEqual(shown(lost), shown(await stateOf(people.asha)));
+  // Somebody comes, and later goes: each time the list travels once, and only the new name with it.
+  const kabir = await join_(people.asha, room, 'Kabir');
+  assert.deepEqual((await news()).people.map((p) => !!p.name), [false, false, false, true]);
+  await catchUp();
+  assert.equal((await news()).people, undefined);
+  await request(kabir, `chats/${room}/leave`, {});
+  assert.deepEqual((await news()).people.map((p) => p.here), [1, 1, 0, 0]);
+  await catchUp();
   // A count that is not this database's, or not this person's, is not believed.
   for (const since of ['x.y.3', windows[1].held.rev.replace(/\d+$/, '999999'), windows[1].held.rev])
     assert.equal((await request(ravi, `state?since=${since}`)).body.full, true);
@@ -673,8 +681,8 @@ async function open_(t, requests = true, mail = null) {
   t.after(() => { run.closeAllConnections(); run.close(); });
   const base = `http://127.0.0.1:${run.address().port}`;
   const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text).all(...a); } finally { db.close(); } };
-  const own = newKey(), me = `k/firstkey#${own}`;
-  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'first', await seal(own, ['me', 'first'], 'Asha'), createHash('sha256').update('firstkey').digest('hex'));
+  const own = newKey(), me = `k/firstkey#${own}`, first = await newSelf(own, 'Asha');
+  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', first.id, first.record, createHash('sha256').update('firstkey').digest('hex'));
   const call = async (path, data, key, headers = {}) => {
     const res = await fetch(`${base}/${path}`, { method: data ? 'POST' : 'GET', headers: { ...(data && { 'Content-Type': 'application/json' }), ...(key && { Cookie: `key=${key}` }), ...headers }, body: data && JSON.stringify(data) });
     const text = await res.text();
@@ -708,7 +716,7 @@ test('26. asked, let in, and in: a preview spends nothing, the link works once, 
   const joined = await comeIn(key);
   assert.equal(joined.status, 200);
   const state = (await call('api/state', null, joined.cookie)).body;
-  assert.deepEqual([await unlock(joined.own, ['me', state.me.id], state.me.name), state.chats.length, 'requests' in state], ['Noor', 0, false]);
+  assert.deepEqual([(await unlock(joined.own, ['me', state.me.id], state.me.name)).name, state.chats.length, 'requests' in state], ['Noor', 0, false]);
   assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
   assert.equal(sql('SELECT count(*) AS n FROM member')[0].n, 0);
   assert.equal((await comeIn(key)).status, 404);
@@ -751,7 +759,7 @@ test('28. only the first person, at their own page, sees or answers a request; o
   assert.equal(one.contact, 'mal@example.org Bcc: other@example.org');
   assert.equal(one.line, '<img src=x onerror=alert(1)>');
   sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'second', 'Ravi', createHash('sha256').update('secondkey').digest('hex'));
-  sql("INSERT INTO also_key (hash, person_id, kind) VALUES (?, 'first', 'panel')", createHash('sha256').update('panelkey').digest('hex'));
+  sql("INSERT INTO also_key (hash, person_id, kind) VALUES (?, (SELECT id FROM person ORDER BY rowid LIMIT 1), 'panel')", createHash('sha256').update('panelkey').digest('hex'));
   for (const [key, headers] of [['secondkey', {}], ['panelkey', {}], ['firstkey', { 'X-Panel': '1' }]]) {
     assert.equal(await waiting(key, headers), undefined, key);
     for (const verb of ['let-in', 'no']) assert.equal((await call(`api/requests/${one.id}/${verb}`, {}, key, headers)).status, 404, key);

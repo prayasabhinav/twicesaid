@@ -322,10 +322,13 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
     <p>If I only promised not to look, I could still read the messages, and so could anybody who broke in. So your phone or computer locks each message before sending it, and only the people in the chat can open it. Your drafts, what you asked your AI, and the names of chats and of the people in them are locked in the same way.</p>
     <p>The key is in the link you share, after the # sign, and a browser does not send that part of a link to the server. Anybody who gets the whole link while it still works can join the chat and read what is sent from then on, so send it only to the people it is for.</p>
     <p>You also get a link of your own, with your own key in it. Keep it to yourself. If you lose it, and have no browser where your chats still open, nobody can get them back for you. I do not have the key either.</p>
+    <h3>Who wrote a message</h3>
+    <p>Your device also signs every message you send, and the other people's devices do not show a message that its writer did not sign. So nobody else in the chat can send a message as you. I cannot either, unless I change this page, as the next part explains.</p>
+    <p>A signature cannot tell you who a person is, because anybody can type any name when they join, me included. If you need to be sure, press <em>More</em> in the chat and find the short code beside their name. Ask them to read out their own code, face to face or on a call, and tick it if the two are the same.</p>
     <h3>What the server still knows</h3>
     <p>It has to deliver the messages, so it knows which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. Like any website, it can see the network address you come from. If you ask for an invitation here, I read what you write in that form, because I have to answer it.</p>
-    <p>The server also sends you this page. Whoever runs it could change the page so that it copies what you type, and you are trusting them not to. The panel for Claude Code comes from GitHub instead, so a change on the server does not change it.</p>
-    <p>The lock is AES-256-GCM, a published standard that browsers have built in. Nobody outside has examined how Twicesaid uses it. <a href="https://github.com/prayasabhinav/twicesaid#the-server-cannot-read-the-chats" rel="noreferrer">How it works, with the code</a></p>
+    <p>The server also sends you this page. Whoever runs it could change the page so that it copies what you type, or your keys, and you are trusting them not to. The panel for Claude Code comes from GitHub instead, so a change on the server does not change it.</p>
+    <p>The lock is AES-256-GCM and the signature is Ed25519, two published standards that browsers have built in. Nobody outside has examined how Twicesaid uses them. <a href="https://github.com/prayasabhinav/twicesaid#the-server-cannot-read-the-chats" rel="noreferrer">How it works, with the code</a></p>
   </div>
 </section>
 

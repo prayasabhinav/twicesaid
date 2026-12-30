@@ -1,6 +1,34 @@
-// Twicesaid: a chat page for people, each with their own AI. One process, one SQLite file.
+// Twicesaid: a chat page for people, each with their own AI. This is the server: one process, one SQLite file. Without it nobody's message reaches anybody.
 // Two rules it exists to keep. It holds names, messages and drafts only as they were locked on somebody's own device (client.mjs), and has no key to them.
 // And an AI's key can read what its owner gave and leave drafts: only the owner's page or panel can give, send, invite, accept, stop or leave.
+// It does not check signatures. It could not see them, and the readers' own devices do it.
+//
+// SCHEMATIC
+//
+//   started from the command line:  openDb() -> serve(), and a first link for the first person from firstPerson()
+//
+//   a browser, a panel or an AI's connector asks for something
+//         |
+//         v
+//   serve(), at each request
+//         |-- a page, a picture or a font -> html() with csp(), example() and secure(); /k/... signs in with signIn()
+//         '-- /api/... -> api()
+//               |
+//               |-- body()     what was sent, at most so long
+//               |-- whoIs()    whose key came with it -> personByKey() -> hash()
+//               |-- an AI's key: refused, unless what it asks for is on the short list
+//               |-- without a key: ask for an invitation, come in by a link, look at an invitation, or exchange a panel's code with takeCode()
+//               '-- with a key:
+//                     read      state(): chatsOf(), peopleOf(), groupLink(), or the live line that says "changed"
+//                     myself    renew(), when a device has made its person's id
+//                     write     write() -> deliver() -> tellChat() -> tell()
+//                     chats     enter() leave() newInvite() groupSize() member()
+//                     requests  forget() firstId()
+//               every answer leaves through send(), and a refusal is raised by refuse()
+//
+//   small parts:  random() a new key    isId() newPersonId() the look of an id    newPerson()
+//                 sealed() the look of something locked    oneLine() plain() a tidy line    add()
+//                 q() get() all() run() ask the database    wipe() erase() deleting for good
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
@@ -13,18 +41,22 @@ const CODE_MINUTES = 5, MAX_GROUP = 100, GROUP_DAYS = 7;
 const MAX_SEALED = 300000;
 // Asking for an invitation: how many may wait, for how long, and how many may arrive in a minute from everybody together.
 const MAX_REQUESTS = 50, REQUEST_DAYS = 30, LINK_DAYS = 7, REQUESTS_A_MINUTE = 10, MAX_CONTACT = 120, MAX_LINE = 300;
+// Gives back new random text, for keys and links.
 const random = (bytes = 24) => randomBytes(bytes).toString('base64url');
+// Given a sign-in key, the secret part of an invitation, or a panel's code, gives back its fingerprint. Only the fingerprint is stored, so these cannot be read out of the file.
 const hash = (key) => createHash('sha256').update(key).digest('hex');
+// Given anything, gives back at most 40 characters on one line. For the two names that come unlocked: of somebody asking to join, and of the first person, who signs the mail that lets them in.
 const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
+// Given a file's name, opens the database in it, or makes one. It refuses a file from an earlier Twicesaid rather than change it.
 function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA secure_delete = ON');   // what is deleted is written over, not only marked as free
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  if (version !== 10 && db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE name = 'person'").get())
-    throw new Error(`${file} is from an earlier Twicesaid, which stored messages that could be read. Name a new file in CHAT_DB.`);
-  // name, key and sealed are locked on somebody's device. The server cannot open them.
-  if (version !== 10) db.exec(`
+  if (version !== 11 && db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE name = 'person'").get())
+    throw new Error(`${file} is from an earlier Twicesaid, whose messages were not signed. Name a new file in CHAT_DB.`);
+  // name, key and sealed are locked on somebody's device. The server cannot open them. A person's id is what their signatures are checked with.
+  if (version !== 11) db.exec(`
     PRAGMA journal_mode = WAL;
     BEGIN;
     CREATE TABLE person (id TEXT PRIMARY KEY, name TEXT NOT NULL, page_hash TEXT NOT NULL, asked_at INTEGER, panel_at INTEGER);
@@ -48,31 +80,48 @@ function openDb(file) {
     CREATE TABLE gone (id TEXT NOT NULL, person_id TEXT NOT NULL, rev INTEGER NOT NULL);   -- messages that are no longer there, for whoever wrote them
     ${[['message', 'INSERT'], ['delivery', 'INSERT'], ['member', 'INSERT'], ['called', 'INSERT'], ['called', 'UPDATE OF name'], ['message', 'UPDATE OF sent, at, sealed, missed'], ['delivery', 'UPDATE OF given, read']]
       .map(([t, when]) => `CREATE TRIGGER ${t}_${when.slice(0, 6)} AFTER ${when} ON ${t} BEGIN UPDATE seq SET n = n + 1; UPDATE ${t} SET rev = (SELECT n FROM seq) WHERE rowid = NEW.rowid; END;`).join(' ')}
+    -- Somebody leaving changes the list of people too, so their name counts as changed, and the list is sent again.
+    CREATE TRIGGER member_gone AFTER DELETE ON member BEGIN UPDATE called SET name = name WHERE chat_id = OLD.chat_id AND person_id = OLD.person_id; END;
     CREATE TRIGGER message_gone AFTER DELETE ON message BEGIN UPDATE seq SET n = n + 1; INSERT INTO gone VALUES (OLD.id, OLD.sender_id, (SELECT n FROM seq)); END;
     -- Somebody asking for an invitation, which the first person here reads. hash and expires are of the one-use link, once they have been let in.
     CREATE TABLE request (id TEXT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, line TEXT NOT NULL, at INTEGER NOT NULL, hash TEXT, expires INTEGER);
-    PRAGMA user_version = 10;
+    PRAGMA user_version = 11;
     COMMIT;
   `);
+  // Given a question in the database's language, makes it ready to ask.
   const q = (sql) => db.prepare(sql);
-  return { db, get: (sql, ...a) => q(sql).get(...a), all: (sql, ...a) => q(sql).all(...a), run: (sql, ...a) => q(sql).run(...a) };
+  return {
+    db,
+    // Gives back the first row that answers.
+    get: (sql, ...a) => q(sql).get(...a),
+    // Gives back every row that answers.
+    all: (sql, ...a) => q(sql).all(...a),
+    // Changes something, and gives back how many rows changed.
+    run: (sql, ...a) => q(sql).run(...a),
+  };
 }
 
-// Whose key it is, and which: 'page' for the first one, or the kind it was made as.
+// Given a sign-in key, gives back whose it is, and which: 'page' for the first one, or the kind it was made as.
 const personByKey = (db, key) => db.get(`SELECT person.*, 'page' AS kind FROM person WHERE page_hash = ?1
   UNION ALL SELECT person.*, also_key.kind FROM also_key JOIN person ON person.id = person_id WHERE hash = ?1`, hash(key));
 
-// Somebody new, with the key that signs them in. Their name comes locked, or empty until they have given one.
+// Given an id and a locked record, stores somebody new, and gives back the key that signs them in.
 function newPerson(db, id, name) {
   const key = random();
   db.run('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', id, name, hash(key));
   return { id, key };
 }
 
-const newId = (id) => (isId(id) ? id : refuse('Load the page again.'));
+// Stores the first person on a new server, before any device has made them a real id or a name, and gives back their sign-in key.
+const firstPerson = (db) => newPerson(db, random(9), '').key;
+
+// Given a reason and a number, stops the request with them. The page shows the reason.
 const refuse = (words, status = 400) => { throw Object.assign(new Error(words), { status }); };
-// Ids are made on the device, because what is locked is bound to its id.
+// Given an id for a chat or a message, says whether it has the look of one. Ids are made on the device, because what is locked is bound to its id.
 const isId = (id) => typeof id === 'string' && /^[\w-]{12}$/.test(id);
+// Given an id for a person, gives it back, or refuses. It is the public half of what they sign with: 32 bytes, 43 characters. Nobody can take one that is in use.
+const newPersonId = (db, id) => (typeof id === 'string' && /^[\w-]{43}$/.test(id) && !db.get('SELECT 1 AS yes FROM person WHERE id = ?', id) ? id : refuse('Load the page again.'));
+// Given something that should be locked, gives it back, or refuses.
 // The server cannot tell what is inside, only that it has the look of something locked: no words of a language pass for it by accident.
 function sealed(value) {
   if (typeof value !== 'string' || value.length > MAX_SEALED || !/^[\w-]{370,}$/.test(value)) refuse('That is not locked as Twicesaid locks things. Load the page again.');
@@ -82,12 +131,14 @@ function sealed(value) {
 // mod is where the Claude Code panel is installed from: the public repository, unless a copy of it is kept elsewhere.
 const PANEL = 'prayasabhinav/twicesaid';
 
+// Given the database's file, a port and the settings, starts the server and gives it back. Everything below happens inside it.
 export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env.CHAT_PANEL, requests = process.env.CHAT_REQUESTS === '1', mail = mailFromSettings }) {
   mod = /^[\w./:@-]{3,200}$/.test(mod ?? '') ? mod : PANEL;
   const db = openDb(file);
   const qr = readFileSync(new URL('./vendor/qrcode-generator-2.0.4.js', import.meta.url), 'utf8');
   // The worked example is written once, in the start page, and the chats show it to somebody who has none yet.
   const homeFile = readFileSync(new URL('./public/home.html', import.meta.url), 'utf8');
+  // Given two marks in the start page, gives back what stands between them.
   const example = (from, to) => homeFile.split(from + '\n')[1].split(to)[0];
   const client = readFileSync(new URL('./client.mjs', import.meta.url), 'utf8').replaceAll(/^export /gm, '');
   const page = readFileSync(new URL('./public/index.html', import.meta.url), 'utf8').replace('/*QR*/', () => qr).replace('/*CLIENT*/', () => client).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'))
@@ -97,10 +148,11 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   const home = homeFile.replace('<!--PICTURE-->', () => drawing)
     .replace('/*PIC*/', () => page.split('\n').filter((line) => line.startsWith('.pic')).join('\n')).replaceAll('__PANEL__', () => mod);
   const share = readFileSync(new URL('./images/share.png', import.meta.url));
+  // Given a page, gives back the rule a browser is to hold it to: run only this page's own script, and ask nothing of any other site.
   const csp = (html) => `default-src 'none'; script-src 'sha256-${createHash('sha256').update(html.match(/<script>([\s\S]*?)<\/script>/)[1]).digest('base64')}'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`;
   const pageCsp = csp(page), homeCsp = csp(home).replace('img-src', "img-src 'self'");   // the script is the same with the choice or without
   const start = requests ? home : home.replace(/ *<!--ask-->[\s\S]*?<!--\/ask-->\n/g, '');
-  // A link's preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
+  // Given a page and its rule, sends the page. A link's preview needs whole addresses, and each copy of this has its own, so they are taken from the request.
   const html = (req, res, text, policy) => {
     const host = /^[\w.:[\]-]+$/.test(req.headers.host) ? req.headers.host : '';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': policy }).end(text.replaceAll('__ORIGIN__', `${secure(req) ? 'https' : 'http'}://${host}`));
@@ -109,28 +161,38 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   const steps = Object.fromEntries(readdirSync(new URL('./public/steps/', import.meta.url)).filter((n) => n.endsWith('.webp')).map((n) => [`/steps/${n}`, readFileSync(new URL(`./public/steps/${n}`, import.meta.url))]));
   const streams = new Map();   // person id -> open event streams
   const arrived = [];   // when the last requests came, for all visitors together: no visitor's address is kept
+  // Gives back the id of the first person here, who answers those asking to join.
   const firstId = () => db.get('SELECT id FROM person ORDER BY rowid LIMIT 1')?.id;
-  // Recent changes wait in a file beside the database, so that is emptied too, and what was deleted is in neither.
+  // Empties what waits. Recent changes wait in a file beside the database, so that is emptied too, and what was deleted is in neither.
   const wipe = () => db.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  // Deletes what is asked, and empties what waits if anything went.
   const erase = (sql, ...a) => { if (db.run(sql, ...a).changes) wipe(); };
-  // Unanswered for too long, or let in and the link has run out: the request goes, and the contact with it.
+  // Deletes old requests to join. Unanswered for too long, or let in and the link has run out: the request goes, and the contact with it.
   const forget = () => erase('DELETE FROM request WHERE (hash IS NULL AND at <= ?1) OR expires <= ?2', Date.now() - REQUEST_DAYS * 86400000, Date.now());
   forget();
   const forgetting = setInterval(forget, 3600000);
 
-  const tell = (personId) => { for (const res of streams.get(personId) ?? []) res.write('data: changed\n\n'); };   // their pages only
+  // Given a person, tells their open pages that something changed. The pages then ask what.
+  const tell = (personId) => { for (const res of streams.get(personId) ?? []) res.write('data: changed\n\n'); };
+  // Given a chat, tells everybody in it.
   const tellChat = (chatId) => db.all('SELECT person_id FROM member WHERE chat_id = ?', chatId).forEach((m) => tell(m.person_id));
+  // Puts an item in the set kept for an id.
   const add = (map, id, item) => { if (!map.has(id)) map.set(id, new Set()); map.get(id).add(item); };
 
+  // Given a chat and a person, gives back their place in it, or nothing if they are not in it.
   const member = (chatId, personId) => db.get('SELECT * FROM member WHERE chat_id = ? AND person_id = ?', chatId, personId);
+  // Given a person, gives back the chats they are in.
   const chatsOf = (personId) => db.all('SELECT chat.*, member.key, member.stopped, member.rev AS joined FROM chat JOIN member ON chat.id = member.chat_id WHERE member.person_id = ? ORDER BY chat.rowid', personId);
 
-  // Whoever holds an earlier answer has the names up to `held`, and a locked name is long, so only new ones go again.
-  const peopleOf = (chatId, held = -1) => db.all('SELECT person_id AS id, CASE WHEN rev > ?2 THEN name END AS name, EXISTS (SELECT 1 FROM member m WHERE m.chat_id = c.chat_id AND m.person_id = c.person_id) AS here FROM called c WHERE chat_id = ?1 ORDER BY rowid', chatId, held);
+  // Given a chat, gives back everybody who is or was in it. Whoever holds an earlier answer has the list up to `held`. If nobody has come or gone since, gives back nothing.
+  // Otherwise the whole list goes, and with it only the new names, because a locked name is long.
+  const peopleOf = (chatId, held = -1) => db.get('SELECT max(rev) AS rev FROM called WHERE chat_id = ?', chatId).rev <= held ? undefined : db.all('SELECT person_id AS id, CASE WHEN rev > ?2 THEN name END AS name, EXISTS (SELECT 1 FROM member m WHERE m.chat_id = c.chat_id AND m.person_id = c.person_id) AS here FROM called c WHERE chat_id = ?1 ORDER BY rowid', chatId, held);
 
+  // Given a chat, gives back how its group link stands, if there is one that still works.
   const groupLink = (chatId) => db.get('SELECT group_max AS max, expires, joined FROM invite WHERE chat_id = ? AND group_max IS NOT NULL AND expires > ?', chatId, Date.now());
 
-  // What one person's page shows: their own messages and drafts, and what was delivered to them. Nothing else.
+  // Gives back what one person's page needs: who they are, their chats with the people in them, their own messages and drafts, and the messages delivered to them.
+  // The first person's page may get the requests to join as well. An AI's key gets only those messages that its owner gave and it has not read.
   // `since` is what an earlier answer called rev. With it, only the messages and names that changed after that answer are sent.
   function state(me, since, seesRequests) {
     if (seesRequests) forget();
@@ -171,26 +233,40 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     tellChat(chatId);
   }
 
+  // Given a chat, a writer and something locked, stores it as a message not yet sent, and gives back its id.
   function write(chatId, senderId, input, { byAI = false, notice = false } = {}) {
     if (!isId(input.id) || db.get('SELECT 1 AS yes FROM message WHERE id = ?', input.id)) refuse('Load the page again, then send.');
     db.run('INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at) VALUES (?, ?, ?, ?, ?, ?, ?)', input.id, chatId, senderId, byAI ? 1 : 0, notice ? 1 : 0, sealed(input.sealed), Date.now());
     return input.id;
   }
 
-  // For one person where max is null, and otherwise for a group.
+  // Makes an invitation and gives back its link: for one person where max is null, and otherwise for a group.
   function newInvite(me, chatId, max) {
     const token = random(), expires = max === null ? null : Date.now() + GROUP_DAYS * 86400000;
     db.run('INSERT INTO invite (hash, chat_id, from_id, group_max, expires) VALUES (?, ?, ?, ?, ?)', hash(token), chatId, me.id, max, expires);
     if (max !== null) tell(me.id);
     return { path: `/i/${token}`, ...(max !== null && { expires }) };
   }
+  // Given how many a group link should let in, gives the number back, or refuses.
   const groupSize = (n) => (Number.isInteger(n) && n >= 2 && n <= MAX_GROUP ? n : refuse(`A group link lets in from 2 to ${MAX_GROUP} people.`));
 
+  // Puts a person in a chat, with their locked copy of its key and their signed name.
   function enter(chatId, personId, input) {
     db.run('INSERT INTO member (chat_id, person_id, key) VALUES (?, ?, ?)', chatId, personId, sealed(input.key));
     db.run('INSERT INTO called (chat_id, person_id, name) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', chatId, personId, sealed(input.name));
   }
 
+  // Given a person, and the id and locked record their device has now made, puts these in the place of the old ones.
+  // Used when somebody without a name gives one, or joins a chat with one, and each time somebody starts again because their key is lost.
+  function renew(me, id, name) {
+    newPersonId(db, id);
+    db.run('UPDATE person SET id = ?, name = ? WHERE id = ?', id, sealed(name), me.id);
+    for (const table of ['also_key', 'panel_code']) db.run(`UPDATE ${table} SET person_id = ? WHERE person_id = ?`, id, me.id);
+    if (streams.has(me.id)) { streams.set(id, streams.get(me.id)); streams.delete(me.id); }   // their open pages go on hearing
+    tell(id);
+  }
+
+  // Takes a person out of a chat. What they sent stays for the others, and their drafts, their invitations and what waited for them go.
   function leave(chatId, personId) {
     db.run('DELETE FROM delivery WHERE person_id = ? AND message_id IN (SELECT id FROM message WHERE chat_id = ?)', personId, chatId);
     db.run('DELETE FROM message WHERE chat_id = ? AND sender_id = ? AND sent = 0', chatId, personId);
@@ -202,14 +278,17 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
 
   // ---------- the page ----------
 
+  // Says whether the visitor came by https.
   const secure = (req) => req.headers['x-forwarded-proto'] === 'https';
+  // Has the browser keep a sign-in key, where no page's script can read it.
   const signIn = (req, res, key) => res.setHeader('Set-Cookie', `key=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure(req) ? '; Secure' : ''}`);
+  // Gives back who is asking, by the key the browser sent, or nothing.
   const whoIs = (req) => {
     const key = /(?:^|;\s*)key=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
     return key ? personByKey(db, key) : null;
   };
 
-  // A code works once, for five minutes.
+  // Given a code typed in the panel, gives back what waits under it, and uses the code up. A code works once, for five minutes.
   function takeCode(typed) {
     db.run('DELETE FROM panel_code WHERE expires <= ?', Date.now());
     const wanted = hash(String(typed ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
@@ -222,6 +301,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   // the only invitation it can get is to a chat made in the same request.
   const FOR_AI = { GET: /^\/api\/state$/, POST: /^\/api\/(chats|chats\/[\w-]+\/drafts|messages\/[\w-]+\/read)$/ };
 
+  // Given a request, does what it asks for and answers it. Everything a page, a panel or a connector can do passes through here.
   async function api(req, res, path) {
     const me = whoIs(req);
     if (me?.kind === 'ai' && !FOR_AI[req.method]?.test(path)) return send(res, 403, { error: 'An AI may not do this. Its owner can, on the chat page.' });
@@ -230,10 +310,11 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: 'JSON only.' });
     const input = req.method === 'POST' ? await body(req) : {};
 
-    // Asking for an invitation, from somebody who has no key at all.
+    // Asking for an invitation. It needs no sign-in key.
     if (what === 'request' && !id && req.method === 'POST') {
       if (!requests) return send(res, 404, { error: 'Not found.' });
       forget();
+      // Tidies what a visitor typed into one line.
       const plain = (value) => String(value ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').replace(/\s+/g, ' ').trim();
       const name = oneLine(input.name), contact = plain(input.contact), line = plain(input.line);
       if (!name || !contact || !line) return send(res, 400, { error: 'All three are needed: your name, where you can be reached, and a line about you.' });
@@ -257,7 +338,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       if (!asked) return send(res, 404, { error: 'This link has been used, has run out, or is not whole. Ask for a new one.' });
       if (req.method === 'GET') return send(res, 200, { name: asked.name, me: me && { id: me.id, name: me.name } });
       if (me) return send(res, 400, { error: 'This browser is signed in already. The link is for the person who asked.' });
-      const person = newPerson(db, newId(input.id), sealed(input.me));
+      const person = newPerson(db, newPersonId(db, input.id), sealed(input.me));
       erase('DELETE FROM request WHERE id = ?', asked.id);
       signIn(req, res, person.key);
       tell(firstId());
@@ -274,14 +355,14 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       if (invite.group_max && invite.joined >= invite.group_max) return send(res, 404, { error: 'This invitation is full. Ask for a new one.' });
       if (req.method === 'GET') return send(res, 200, { ...about, from: invite.from_id, askPrompt: !!invite.ask_prompt, people: peopleOf(invite.chat_id) });
       if (inIt) return send(res, 400, { error: 'You are already in this chat. Send the link to the person it is for.' });
-      if (!me?.name) sealed(input.me);
+      if (!me?.name) { sealed(input.me); newPersonId(db, input.id); }
       sealed(input.key); sealed(input.name);   // all looked at before anything is used up
-      const person = me ?? newPerson(db, newId(input.id), input.me);
-      if (me && !me.name) db.run('UPDATE person SET name = ? WHERE id = ?', input.me, me.id);
+      if (me && !me.name) renew(me, input.id, input.me);
+      const personId = me?.name ? me.id : input.id, person = me ?? newPerson(db, personId, input.me);
       if (invite.group_max) db.run('UPDATE invite SET joined = joined + 1 WHERE hash = ?', invite.hash);
       else db.run('DELETE FROM invite WHERE hash = ?', invite.hash);
       if (!me) signIn(req, res, person.key);
-      enter(invite.chat_id, person.id, input);
+      enter(invite.chat_id, personId, input);
       tellChat(invite.chat_id);
       return send(res, 200, { chatId: invite.chat_id, ownLink: me ? null : `/k/${person.key}` });
     }
@@ -317,26 +398,25 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
         res.write(': open\n\n');
         add(streams, me.id, res);
-        const beat = setInterval(() => res.write(': still here\n\n'), 25000);
-        return res.on('close', () => { clearInterval(beat); streams.get(me.id).delete(res); });
+        const beat = setInterval(() => res.write(': still here\n\n'), 25000), open = streams.get(me.id);
+        return res.on('close', () => { clearInterval(beat); open.delete(res); });
       }
       return send(res, 404, { error: 'Not found.' });
     }
 
     if (what === 'me') {
       if (me.name) return send(res, 400, { error: 'You have a name here already.' });
-      db.run('UPDATE person SET name = ? WHERE id = ?', sealed(input.name), me.id);
-      tell(me.id);
+      renew(me, input.id, input.name);
       return send(res, 200, {});
     }
     if (!me.name) return send(res, 400, { error: 'Type your name first.' });
     // Their own key is lost, and with it every chat they were in: they leave those, and go on under a new key.
     if (what === 'afresh') {
-      sealed(input.name);
+      sealed(input.name); newPersonId(db, input.id);
       for (const c of chatsOf(me.id)) leave(c.id, me.id);
       db.run("DELETE FROM also_key WHERE person_id = ? AND kind IN ('panel', 'ai')", me.id);   // these hold the old key
-      db.run('UPDATE person SET name = ?, asked_at = NULL, panel_at = NULL WHERE id = ?', input.name, me.id);
-      tell(me.id);
+      db.run('UPDATE person SET asked_at = NULL, panel_at = NULL WHERE id = ?', me.id);
+      renew(me, input.id, input.name);
       return send(res, 200, {});
     }
     if (what === 'requests') {
@@ -444,7 +524,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       }
     }
     if (what === 'messages') {
-      // What was asked is the person's own to add, change or take off before sending. The answer is not.
+      // The draft again, with what was asked added, changed or taken off. The page lets nothing else in it change; the server cannot see what did.
       if (verb === 'asked') {
         const done = db.run('UPDATE message SET sealed = ? WHERE id = ? AND sender_id = ? AND sent = 0 AND by_claude = 1', sealed(input.sealed), id, me.id);
         if (!done.changes) return send(res, 404, { error: 'No such draft.' });
@@ -478,6 +558,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     return send(res, 404, { error: 'Not found.' });
   }
 
+  // Gives back what a request carries, or refuses it if it is too long or not JSON.
   async function body(req) {
     let text = '';
     req.setEncoding('utf8');
@@ -485,6 +566,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     try { return JSON.parse(text || '{}') ?? {}; } catch { throw Object.assign(new Error('Not JSON.'), { status: 400 }); }
   }
 
+  // Sends an answer, with its number and what it says.
   function send(res, status, data) {
     if (res.destroyed) return;
     if (data === undefined) return res.writeHead(status).end();
@@ -527,7 +609,8 @@ if (import.meta.main ?? process.argv[1]?.endsWith('server.mjs')) {
   const db = openDb(file);
   const first = db.get('SELECT * FROM person ORDER BY rowid LIMIT 1');
   if (process.argv[2] === 'new-link') {
-    // For the first person, when their browser has forgotten them. The old link and browser are signed out.
+    // A new sign-in link for the first person. All their earlier links, browsers, panel and AI are signed out.
+    // It carries no key of their own, so their chats open with it only in a browser that still holds that key.
     const key = random();
     if (first) {
       db.run('UPDATE person SET page_hash = ? WHERE id = ?', hash(key), first.id);
@@ -537,7 +620,7 @@ if (import.meta.main ?? process.argv[1]?.endsWith('server.mjs')) {
   } else {
     serve({ file, port, host: process.env.HOST || '127.0.0.1' }).on('listening', () => {
       console.log(`Twicesaid is running at ${at}`);
-      if (!first) console.log(`Open this link to begin. It is yours, so keep it to yourself:\n${at}/k/${newPerson(db, random(9), '').key}`);
+      if (!first) console.log(`Open this link to begin. It is yours, so keep it to yourself:\n${at}/k/${firstPerson(db)}`);
       else console.log('To sign in again as the first person: node server.mjs new-link');
     });
   }

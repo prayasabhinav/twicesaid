@@ -1,48 +1,144 @@
-// What a person's own device does, so that the server holds only what it cannot read.
-// The chat page, the Claude Code panel and connector.mjs all use this one file. The cipher is AES-256-GCM.
+// What a person's own device does, so that the server holds only what it cannot read and cannot write in anybody's name.
+// The chat page, the Claude Code panel and connector.mjs all use this one file. Without it nobody could write or read a message.
+// The cipher is AES-256-GCM. The signatures are Ed25519 (RFC 8032). Neither is written here: both come from the browser, from Node, or from a library.
 //
-// Two kinds of key, each 32 random bytes, and neither is ever sent to the server:
-//   a person's own key   locks their name, their drafts, and their copy of each chat's key. It travels after the # of their own link.
+// Four things made of 32 random bytes or worked out from them:
+//   a person's own key   locks their name, their seed, their drafts, and their copy of each chat's key. It travels after the # of their own link.
 //   a chat's key         locks the chat's name, the names in it and its messages. It travels after the # of an invitation.
-// A browser does not send what follows a # to the server.
+//   a person's seed      signs what they send. It is kept locked with their own key, and nobody else ever holds it.
+//   a person's id        is worked out from the seed. Anybody can check a signature with it, and nobody can sign with it. The server knows it.
+// A browser does not send what follows a # to the server, so the server never gets the first three in a form it can use.
+//
+// SCHEMATIC
+//
+//   plain words from the page, the panel or a person's AI            what the server sends back
+//         |                                                                |
+//         v                                                                v
+//   locksFor() gives back one function that takes a path and data, and sends each to its part:
+//         |
+//         |-- invite/...  invitation()  look at an invitation, or join with it
+//         |-- join/...    join()        come in by a one-use link
+//         |-- state...    state()       read everything, and ask again in full if this device lacks() what an answer leaves out
+//         |                 |-- whoAmI()     open my own record: name and seed
+//         |                 '-- readChat()   open one chat: namesIn(), then every message
+//         |-- something to write: me() afresh() chats() messages() drafts() asked() send() asking()
+//         |-- something to fetch: invite() link() connector(), and the panel's code
+//         '-- anything else goes to the server as it is
+//
+//   writing:   parts() or badText() checks the words -> put() -> sealSigned() -> toSign(), signature -> seal() -> bound(), cipher -> server
+//   reading:   server -> open() -> cipher -> openSigned() -> toSign(), signature checked -> shape() -> page
+//
+//   small parts used above
+//     encode() decode()                     bytes to text and back
+//     random() newId() newKey() isKey()     new ids and keys, and the look of a key
+//     importKey() signingKey()              hand a key to the browser or Node
+//     encrypt() decrypt()                   the cipher
+//     publicOf() sign() verify()            the signatures
+//     useCipher()                           other makers of the five above, for the Claude Code panel
+//     newSelf() become()                    make a person, and go on as that person
+//     codeOf()                              the short code two people compare
+//     about() adopt() chatKey() draftOf()   what a message is bound to, and what this device holds
+//     oneLine() refuse()                    a tidy name, and stopping with a reason
+//   pairWith()   the panel's side of a code from the page
 
 const MAX_TEXT = 7000, MAX_TURNS = 10, MAX_WHOLE = 40000, BLOCK = 256;
+// Given bytes, gives them back as text that can stand in a link. Keys and locked things travel as text.
 const encode = (bytes) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); };
+// Given that text, gives back the bytes.
 const decode = (text) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+// Given a number, gives back that many random bytes as text, from the device's own source of randomness.
 const random = (n) => encode(crypto.getRandomValues(new Uint8Array(n)));
+// Gives back a new id for a chat or a message: 12 characters.
 const newId = () => random(9);
+// Gives back a new key: 32 random bytes, 43 characters.
 export const newKey = () => random(32);
+// Given some text, says whether it has the look of a key. A link whose end was cut off is found out this way.
 export const isKey = (text) => /^[\w-]{43}$/.test(text ?? '');
+// Given a reason, stops what is being done. The page shows the reason to the person.
+const refuse = (words, status = 400) => { throw Object.assign(new Error(words), { status }); };
 
-// AES-256-GCM from the platform. Claude Code's mods have no such cipher, so the panel hands over another through useCipher.
+// ---------- the cipher and the signatures, from the browser or Node ----------
+
+// Given a key's bytes and what it is for, gives back the key in the form the platform's cipher takes.
 const importKey = (key, use) => crypto.subtle.importKey('raw', key, 'AES-GCM', false, [use]);
-let cipher = {
+// Given a seed's bytes, gives back the platform's signing key. The 16 bytes in front only say "an Ed25519 key follows" (RFC 8410).
+const signingKey = (seed) => crypto.subtle.importKey('pkcs8', Uint8Array.from([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32, ...seed]), 'Ed25519', true, ['sign']);
+let tools = {
+  // Given a key, a number used once, what the thing is bound to, and bytes: gives back the bytes locked.
   encrypt: async (key, iv, additionalData, bytes) => new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, await importKey(key, 'encrypt'), bytes)),
+  // The other way. It stops with an error if the key is wrong or if anything at all was changed.
   decrypt: async (key, iv, additionalData, bytes) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData }, await importKey(key, 'decrypt'), bytes)),
+  // Given a seed, gives back the public half, from which signatures are checked.
+  publicOf: async (seed) => decode((await crypto.subtle.exportKey('jwk', await signingKey(seed))).x),
+  // Given a seed and bytes, gives back the signature: 64 bytes that only a holder of the seed can make.
+  sign: async (seed, bytes) => new Uint8Array(await crypto.subtle.sign('Ed25519', await signingKey(seed), bytes)),
+  // Given the public half, a signature and bytes, says whether that seed signed exactly those bytes.
+  verify: async (publicHalf, signature, bytes) => crypto.subtle.verify('Ed25519', await crypto.subtle.importKey('raw', publicHalf, 'Ed25519', false, ['verify']), signature, bytes),
 };
-export const useCipher = (other) => { cipher = other; };
-// `about` says what is locked and where it belongs. It is not secret, but nothing opens if it was put anywhere else.
+// Given another set of the five functions above, uses them from then on. Claude Code gives its mods neither the cipher nor the signatures, so the panel brings its own.
+export const useCipher = (other) => { tools = other; };
+
+// ---------- locking and signing one thing ----------
+
+// Given what is locked and where it belongs, gives back bytes the lock is bound to. They are not secret, but nothing opens if it was put anywhere else.
 const bound = (about) => new TextEncoder().encode(JSON.stringify(['twicesaid 1', ...about]));
+// Given a key, where the thing belongs, and the thing: gives it back locked. Two locks of the same words never look the same.
 export async function seal(key, about, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12)), plain = new TextEncoder().encode(JSON.stringify(value));
   const padded = new Uint8Array(Math.ceil(plain.length / BLOCK) * BLOCK).fill(32);   // spaces, so that the size tells the length only roughly
   padded.set(plain);
-  const locked = await cipher.encrypt(decode(key), iv, bound(about), padded);
+  const locked = await tools.encrypt(decode(key), iv, bound(about), padded);
   const whole = new Uint8Array(12 + locked.length);
   whole.set(iv);
   whole.set(locked, 12);
   return encode(whole);
 }
+// Given the same key and place, gives back what was locked, or stops with an error.
 export async function open(key, about, sealed) {
   const whole = decode(sealed);
-  return JSON.parse(new TextDecoder().decode(await cipher.decrypt(decode(key), whole.slice(0, 12), bound(about), whole.slice(12))));
+  return JSON.parse(new TextDecoder().decode(await tools.decrypt(decode(key), whole.slice(0, 12), bound(about), whole.slice(12))));
+}
+// Given where a thing belongs and its words, gives back the bytes that are signed. The place is signed too, so a signature cannot be moved to another message.
+const toSign = (about, said) => new TextEncoder().encode(JSON.stringify(['twicesaid signed 1', ...about, said]));
+// Given a chat's key, the writer's seed, the place and the thing: signs it, then locks the thing and its signature together.
+export async function sealSigned(key, seed, about, value) {
+  const said = JSON.stringify(value);
+  return seal(key, about, { said, sign: encode(await tools.sign(decode(seed), toSign(about, said))) });
+}
+const FORGED = new Error('Not signed by the person it is said to be from.');
+// Given a chat's key, the place, the id of whoever is said to have written it, and the locked thing: gives back what was written.
+// It stops with FORGED if the thing opens but that person did not sign it. Anybody in a chat has its key, so opening alone does not show who wrote.
+export async function openSigned(key, about, writer, sealed) {
+  const { said, sign } = await open(key, about, sealed);
+  let isTheirs = false;
+  try { isTheirs = await tools.verify(decode(writer), decode(sign), toSign(about, said)); } catch {}   // a signature or an id that is not one at all
+  if (!isTheirs) throw FORGED;
+  return JSON.parse(said);
 }
 
-export const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-const badText = (text) => typeof text !== 'string' || !text.trim() ? 'The message is empty.' : text.length > MAX_TEXT ? `A message holds at most ${MAX_TEXT} characters.` : null;
-const refuse = (words, status = 400) => { throw Object.assign(new Error(words), { status }); };
+// Given a person's own key and a name, makes a new person: a seed, the id that belongs to it, and the locked record of both that the server keeps for them.
+export async function newSelf(own, name) {
+  const seed = newKey();
+  const id = encode(await tools.publicOf(decode(seed)).catch(() => refuse('This browser is too old for Twicesaid, because it cannot sign messages. Update it, or use another one.')));
+  return { id, name, seed, record: await seal(own, ['me', id], { name, seed }) };
+}
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// Given a person's id, gives back their short code: 16 letters and digits in groups of four, from a SHA-256 of the id.
+// Two people who compare it, in person or on a call, know that no other id was put in its place.
+export async function codeOf(id) {
+  const words = new TextEncoder().encode(JSON.stringify(['twicesaid code 1', id]));
+  const bits = [...new Uint8Array(await crypto.subtle.digest('SHA-256', words))].map((b) => b.toString(2).padStart(8, '0')).join('');
+  return bits.slice(0, 80).match(/.{5}/g).map((five) => LETTERS[parseInt(five, 2)]).join('').match(/.{4}/g).join('-');
+}
 
-// What an AI's draft holds, from pairs of {asked, answer}. The answers are also the message's text.
+// ---------- the words themselves ----------
+
+// Given anything, gives back at most 40 characters on one line, without the marks that could upset a page. For names.
+export const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+// Given a message's text, gives back what is wrong with it, or nothing.
+const badText = (text) => typeof text !== 'string' || !text.trim() ? 'The message is empty.' : text.length > MAX_TEXT ? `A message holds at most ${MAX_TEXT} characters.` : null;
+
+// Given pairs of {asked, answer}, gives back what an AI's draft holds. The answers are also the message's text.
 function parts(turns, told = false) {
   if (!Array.isArray(turns) || !turns.length || turns.length > MAX_TURNS) refuse(`An answer holds from 1 to ${MAX_TURNS} turns.`);
   const clean = turns.map((t) => ({ asked: typeof t?.asked === 'string' ? t.asked.trim() : '', answer: t?.answer }));
@@ -52,30 +148,43 @@ function parts(turns, told = false) {
   const asked = clean.some((t) => t.asked);
   return { text: clean.map((t) => t.answer).join('\n\n'), turns: asked ? clean : null, told: asked && told };
 }
-// What another person's device locked is still only their word: take the shape that is expected, and nothing else.
+// Given what was opened, takes the shape that is expected and nothing else. What another person's device locked is still only their word.
 const shape = (v) => ({ text: String(v?.text ?? ''), told: !!v?.told,
   turns: Array.isArray(v?.turns) ? v.turns.map((t) => ({ asked: String(t?.asked ?? ''), answer: String(t?.answer ?? '') })) : null });
-const CLOSED = { text: 'This message could not be opened on this device.', told: false, turns: null };
+const CLOSED = { text: 'This message could not be opened on this device.' };
+const UNSIGNED = { text: 'This message is not shown, because the person it is said to be from did not sign it.' };
+
+// ---------- everything a page asks for ----------
 
 // raw(path, data) asks the server and returns its JSON. The function that comes back is called the same way, with plain words in and out.
 // own: this person's own key, or null. keep(key) is told of one made here, to be stored on this device.
 export function locksFor(raw, own = null, keep = () => {}) {
-  let me = { id: '', name: '' };
-  const keys = new Map(), titles = new Map(), called = new Map(), chats = new Map(), drafts = new Map();
+  let me = { id: '', name: '', seed: '' };
+  const keys = new Map(), titles = new Map(), called = new Map(), chats = new Map(), drafts = new Map(), listed = new Map();
+  // Given a chat and a message, gives back what the message is bound to: its chat, itself, its writer, whether an AI wrote it, and whether it is a notice.
   const about = (chatId, m) => ['message', chatId, m.id, m.sender, m.byAI ? 1 : 0, m.notice ? 1 : 0];
+  // Given a new own key, uses it from now on and has it stored on this device.
   const adopt = (key) => { own = key; keep(key); };
+  // Given a person made here and their own key, goes on as that person, once the server has taken them.
+  const become = (self, key) => { me = self; if (key !== own) adopt(key); };
+  // Given a chat's key, a place and a thing, gives it back signed by me and locked.
+  const put = (key, place, value) => sealSigned(key, me.seed, place, value);
 
+  // Given my row on the server, opens my name and my seed with my own key. The record was locked for one id, so it does not open if the server gives another.
   async function whoAmI(row) {
-    me = { id: row.id, name: '' };
+    me = { id: row.id, name: '', seed: '' };
     if (!row.name) return;
-    try { me.name = oneLine(await open(own, ['me', row.id], row.name)); }
-    catch { refuse('This device does not hold the key to your chats.', 'locked'); }
+    try {
+      const { name, seed } = await open(own, ['me', row.id], row.name);
+      me = { id: row.id, name: oneLine(name), seed };
+    } catch { refuse('This device does not hold the key to your chats.', 'locked'); }
   }
+  // Given a chat, its key and its people, gives back what each is called. A name its owner did not sign is not believed.
   async function namesIn(chatId, key, people) {
     const names = new Map(), used = new Map(), known = called.get(chatId) ?? new Map();
     called.set(chatId, known);
     for (const p of people) {
-      if (p.name) known.set(p.id, await open(key, ['name', chatId, p.id], p.name).then(oneLine, () => 'Somebody'));
+      if (p.name) known.set(p.id, await openSigned(key, ['name', chatId, p.id], p.id, p.name).then(oneLine, () => 'Somebody'));
       const name = known.get(p.id);
       const n = (used.get(name.toLowerCase()) ?? 0) + 1;   // the server cannot see that two names are the same, so they are told apart here
       used.set(name.toLowerCase(), n);
@@ -83,29 +192,38 @@ export function locksFor(raw, own = null, keep = () => {}) {
     }
     return names;
   }
-  async function readChat({ key, name, people, ...c }) {
+  // Given one chat as the server holds it, gives it back opened: its name, the people with their codes, and the messages.
+  async function readChat({ key, name, ...c }) {
+    const { people } = listed.get(c.id);
     if (!keys.has(c.id)) keys.set(c.id, await open(own, ['chat key', c.id], key));
     const k = keys.get(c.id), names = await namesIn(c.id, k, people);
     if (name) titles.set(c.id, oneLine(await open(k, ['chat name', c.id], name)));
     chats.set(c.id, { askPrompt: c.askPrompt });
     const messages = await Promise.all(c.messages.map(async ({ sealed, sender, missed, ...m }) => {
-      const said = shape(await (m.draft ? open(own, ['draft', c.id, m.id], sealed) : open(k, about(c.id, { ...m, sender }), sealed)).catch(() => CLOSED));
+      const said = shape(await (m.draft ? open(own, ['draft', c.id, m.id], sealed) : openSigned(k, about(c.id, { ...m, sender }), sender, sealed)).catch((e) => (e === FORGED ? UNSIGNED : CLOSED)));
       if (m.draft) drafts.set(m.id, { chatId: c.id, byAI: m.byAI, ...said });
-      return { ...m, ...said, from: names.get(sender) ?? 'Somebody', mine: sender === me.id, missed: missed.map((id) => names.get(id) ?? 'Somebody') };
+      return { ...m, ...said, sender, from: names.get(sender) ?? 'Somebody', mine: sender === me.id, missed: missed.map((id) => names.get(id) ?? 'Somebody') };
     }));
-    return { ...c, name: titles.get(c.id), members: people.filter((p) => p.here && p.id !== me.id).map((p) => names.get(p.id)), messages };
+    const others = await Promise.all(people.filter((p) => p.here && p.id !== me.id).map(async (p) => ({ id: p.id, name: names.get(p.id), code: await codeOf(p.id) })));
+    return { ...c, people: undefined, name: titles.get(c.id), others, members: others.map((p) => p.name), messages };
   }
+  // Given the path to ask, gives back everything this person's page shows, opened.
   async function state(path) {
     const s = await raw(path);
-    // An answer about what changed leaves out the names and keys sent before. If they are not held here any more, ask for everything.
-    const lacks = (c) => !(c.key || keys.has(c.id)) || !(c.name || titles.has(c.id)) || c.people.some((p) => !p.name && !called.get(c.id)?.has(p.id));
+    const n = Number(String(s.rev).split('.').at(-1)) || 0;   // answers can overtake each other, so an older list of people never replaces a newer one
+    for (const c of s.chats) if (c.people && !(listed.get(c.id)?.n > n)) listed.set(c.id, { n, people: c.people });
+    // An answer about what changed leaves out the names, keys and people sent before. If they are not held here any more, ask for everything.
+    const lacks = (c) => !(c.key || keys.has(c.id)) || !(c.name || titles.has(c.id)) || !listed.has(c.id) || listed.get(c.id).people.some((p) => !p.name && !called.get(c.id)?.has(p.id));
     if (path !== 'state' && s.chats.some(lacks)) return state('state');
     await whoAmI(s.me);
-    return { ...s, me: { ...s.me, name: me.name }, chats: await Promise.all(s.chats.map(readChat)) };
+    return { ...s, me: { ...s.me, name: me.name, code: me.name && await codeOf(me.id) }, chats: await Promise.all(s.chats.map(readChat)) };
   }
+  // Given a chat's id, gives back its key, asking the server first if this device has not met the chat yet.
   const chatKey = async (id) => { if (!keys.has(id)) await state('state'); return keys.get(id) ?? refuse('No such chat.', 404); };
+  // Given a draft's id, gives back the draft, in the same way.
   const draftOf = async (id) => { if (!drafts.has(id)) await state('state'); return drafts.get(id) ?? refuse('No such draft.', 404); };
 
+  // Given an invitation, shows who sent it and to what. Given a name as well, joins: a new person is made here, unless somebody is signed in already.
   async function invitation(path, input) {
     const [token, key] = path.split('#');
     if (!isKey(key)) refuse('The link is not whole: the part after the # is missing. Ask for it again, and open all of it.');
@@ -115,61 +233,65 @@ export function locksFor(raw, own = null, keep = () => {}) {
     if (row.member) { if (input) refuse('You are already in this chat. Send the link to the person it is for.'); return { chat, chatId: row.chatId, member: true }; }
     const names = await namesIn(row.chatId, key, row.people);
     if (!input) return { from: names.get(row.from) ?? 'Somebody', chat, you: me.name || null, askPrompt: row.askPrompt };
-    const name = me.name || oneLine(input.name);
+    const isNew = !me.name, name = me.name || oneLine(input.name);
     if (!name) refuse('Type your name first.');
-    const id = me.id || newId();
-    // Taken by somebody in the chat, or by somebody who has left and whose messages still carry the name.
-    if ([...names].some(([other, n]) => other !== id && n.toLowerCase() === name.toLowerCase())) refuse('Somebody in this chat already has that name. Type a different one.');
-    const mine = me.name ? own : newKey();
-    const out = await raw(token, { id, ...(!me.name && { me: await seal(mine, ['me', id], name) }), key: await seal(mine, ['chat key', row.chatId], key), name: await seal(key, ['name', row.chatId, id], name) });
-    if (mine !== own) adopt(mine);
+    // Taken by somebody in the chat, or by somebody who has left and whose messages still carry the name. Whoever has a name already keeps it, and is told apart by a number.
+    if (isNew && [...names.values()].some((n) => n.toLowerCase() === name.toLowerCase())) refuse('Somebody in this chat already has that name. Type a different one.');
+    const mine = isNew ? newKey() : own, self = isNew ? await newSelf(mine, name) : me;
+    const out = await raw(token, { ...(isNew && { id: self.id, me: self.record }), key: await seal(mine, ['chat key', row.chatId], key), name: await sealSigned(key, self.seed, ['name', row.chatId, self.id], name) });
+    become(self, mine);
     return { ...out, ownLink: out.ownLink && `${out.ownLink}#${own}` };
   }
 
+  // For somebody who asked to join and was let in. With no input it only looks: it gives back the name in their request, and the name of anybody signed in here.
+  // With input, even an empty one, it makes a new person with the name in the request, uses the link up, and gives back that person's own link.
   async function join(path, input) {
     const row = await raw(path);
     if (!input) { if (row.me) await whoAmI(row.me); return { name: row.name, signedIn: row.me ? me.name : null }; }
-    const id = newId(), mine = newKey();
-    const { ownLink } = await raw(path, { id, me: await seal(mine, ['me', id], row.name) });
-    adopt(mine);
+    const mine = newKey(), self = await newSelf(mine, oneLine(row.name));
+    const { ownLink } = await raw(path, { id: self.id, me: self.record });
+    become(self, mine);
     return { ownLink: `${ownLink}#${own}` };
   }
 
-  // One that is not listed here carries nothing to lock.
+  // Each of these takes plain words, locks them, and hands them to the server. A path that is not listed here carries nothing to lock.
   const locks = {
+    // Given a name, gives it to the first person on a server, who starts without one. Their id is made here too.
     async me({ name }) {
       if (!oneLine(name)) refuse('Type your name.');
-      if (!me.id) await state('state');
-      const mine = own ?? newKey();
-      await raw('me', { name: await seal(mine, ['me', me.id], oneLine(name)) });
-      if (mine !== own) adopt(mine);
+      const mine = own ?? newKey(), self = await newSelf(mine, oneLine(name));
+      await raw('me', { id: self.id, name: self.record });
+      become(self, mine);
       return {};
     },
-    // For somebody whose key is lost. The old chats cannot be opened by anybody without it, so the person leaves them.
+    // For somebody whose key is lost. Nobody can open the old chats without it, so the person leaves them and goes on as somebody new.
     async afresh({ name }) {
       if (!oneLine(name)) refuse('Type your name.');
-      const mine = newKey();
-      await raw('afresh', { name: await seal(mine, ['me', me.id], oneLine(name)) });
+      const mine = newKey(), self = await newSelf(mine, oneLine(name));
+      await raw('afresh', { id: self.id, name: self.record });
       keys.clear();
-      adopt(mine);
+      become(self, mine);
       return {};
     },
+    // Given a name for it, starts a chat with a key of its own. With a number of people, gives back a link for a group too.
     async chats({ name, askPrompt, people }) {
       if (!oneLine(name)) refuse('Give the chat a name.');
       if (!me.name) await state('state');
       if (!me.name) refuse('Type your name first.');
       const id = newId(), key = newKey();
-      const out = await raw('chats', { id, name: await seal(key, ['chat name', id], oneLine(name)), key: await seal(own, ['chat key', id], key), mine: await seal(key, ['name', id, me.id], me.name), askPrompt: !!askPrompt, people });
+      const out = await raw('chats', { id, name: await seal(key, ['chat name', id], oneLine(name)), key: await seal(own, ['chat key', id], key), mine: await put(key, ['name', id, me.id], me.name), askPrompt: !!askPrompt, people });
       keys.set(id, key);
       chats.set(id, { askPrompt: !!askPrompt });
       return { chatId: id, ...(out.path && { path: `${out.path}#${key}`, expires: out.expires }) };
     },
+    // Given a chat and a text, sends the text as a message from the person themselves.
     async messages(chatId, { text }) {
-      const problem = badText(text), m = { id: newId() };
+      const problem = badText(text), id = newId();
       if (problem) refuse(problem);
       const key = await chatKey(chatId);
-      return raw(`chats/${chatId}/messages`, { id: m.id, sealed: await seal(key, about(chatId, { ...m, sender: me.id }), { text }) });
+      return raw(`chats/${chatId}/messages`, { id, sealed: await put(key, about(chatId, { id, sender: me.id }), { text }) });
     },
+    // Given an AI's answer, keeps it as a draft that only its owner can open. It is not signed, because nothing has been sent.
     async drafts(chatId, { turns, asked, text, told }) {
       const said = parts(turns ?? [{ asked, answer: text }], told), id = newId();
       await chatKey(chatId);
@@ -177,6 +299,7 @@ export function locksFor(raw, own = null, keep = () => {}) {
       drafts.set(id, { chatId, byAI: true, ...said });
       return { id, asks: chats.get(chatId)?.askPrompt && !said.turns };
     },
+    // Given a draft and what the person asked their AI, adds the question to the draft or changes it.
     async asked(id, { asked }) {
       const d = await draftOf(id), turns = d.turns ? structuredClone(d.turns) : [{ asked: '', answer: d.text }];
       turns[0].asked = asked;
@@ -185,23 +308,29 @@ export function locksFor(raw, own = null, keep = () => {}) {
       drafts.set(id, { ...d, ...said });
       return {};
     },
+    // Given a draft, signs it, locks it again with the chat's key, and sends it. Refuses an AI's draft that has no question with it, in a chat that asks for the question.
     async send(id) {
       const { chatId, byAI, ...said } = await draftOf(id);
       if (byAI && chats.get(chatId).askPrompt && !(said.turns && said.turns.every((t) => t.asked))) refuse('This chat asks for what you asked your AI. Add it, then send.');
-      await raw(`messages/${id}/send`, { sealed: await seal(await chatKey(chatId), about(chatId, { id, sender: me.id, byAI }), said) });
+      await raw(`messages/${id}/send`, { sealed: await put(await chatKey(chatId), about(chatId, { id, sender: me.id, byAI }), said) });
       drafts.delete(id);
       return {};
     },
+    // Given a chat and yes or no, turns on or off that everybody sends the prompt with an AI's answer, and says so in the chat.
     async asking(chatId, { on }) {
-      const m = { id: newId(), notice: true }, key = await chatKey(chatId);
+      const id = newId(), key = await chatKey(chatId);
       const text = on ? `${me.name} now asks for the prompt with every AI answer.` : `${me.name} no longer asks for the prompt with AI answers.`;
-      return raw(`chats/${chatId}/asking`, { on: !!on, id: m.id, sealed: await seal(key, about(chatId, { ...m, sender: me.id }), { text }) });
+      return raw(`chats/${chatId}/asking`, { on: !!on, id, sealed: await put(key, about(chatId, { id, notice: true, sender: me.id }), { text }) });
     },
+    // Given a chat, gives back a link that lets somebody in, with the chat's key after its #.
     async invite(chatId, input) { const key = await chatKey(chatId), out = await raw(`chats/${chatId}/invite`, input); return { ...out, path: `${out.path}#${key}` }; },
+    // Gives back a new link that signs this person in, with their own key after its #.
     async link() { return { path: `${(await raw('link', {})).path}#${own}` }; },
+    // Gives back the address for this person's own AI, in the same way.
     async connector() { return { path: `${(await raw('connector', {})).path}#${own}` }; },
-    // The panel's code goes with a key made for it alone, under which this person's own key waits on the server until the code is used.
+    // Gives back a code for the panel, and a key made for that code alone. Under it this person's own key waits on the server until the code is used.
     async 'panel-code'() { const once = newKey(); return { code: `${(await raw('panel-code', { sealed: await seal(once, ['pair'], own) })).code}.${once}` }; },
+    // Lets in somebody who asked to join. The name goes along so that the mail to them can be signed with it.
     async 'let-in'(id) { return raw(`requests/${id}/let-in`, { from: me.name }); },
   };
 
@@ -215,7 +344,7 @@ export function locksFor(raw, own = null, keep = () => {}) {
   };
 }
 
-// A code from the page, with the key made for it: the server's answer to the one is opened with the other.
+// Given a code from the page with the key made for it, gives back the panel's sign-in key and the person's own key. The server's answer to the one is opened with the other.
 export async function pairWith(raw, typed) {
   const [code, once] = typed.split('.');
   const { key, sealed } = await raw('panel-pair', { code });
