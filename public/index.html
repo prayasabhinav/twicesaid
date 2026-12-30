@@ -75,6 +75,7 @@ ol.steps li > * + * { margin-top: 8px; }
 #app.first { height: max(100dvh, 620px); grid-template: auto minmax(0, 1fr) / calc(var(--pad) + 370px) minmax(0, 1fr); }
 #app.first #main { grid-column: 1; }
 #app.first #panel { align-items: center; padding: 16px 36px 24px var(--pad); }
+#app.first #page-seen { padding: 4px 36px 8px var(--pad); }
 #app.first h1 { font-size: clamp(34px, 3.4vw, 50px); line-height: 1.04; letter-spacing: -.022em; }
 #app.first .stage { border-radius: 28px 0 0 0; }
 #panel { flex: 1; overflow-y: auto; padding: clamp(18px, 6vh, 72px) 22px calc(32px + env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: flex-start; }
@@ -208,7 +209,7 @@ details > * + * { margin-top: 10px; }
 [data-under]:not(.eye)::before { content: attr(data-under) / ""; position: absolute; inset: 0; padding: 2px 7px; z-index: -1; overflow: hidden; border-radius: inherit; font: 500 13px/18px var(--mono); color: color-mix(in srgb, var(--navy) 62%, transparent); white-space: normal; word-break: break-all; text-align: left; }
 .thin[data-under]::before { color: color-mix(in srgb, var(--navy) 36%, transparent); filter: blur(1.3px); }
 .thin:focus-visible { outline-width: 3px; }
-.eye { display: inline-block; margin: 6px 10px 6px 2px; padding: 6px 14px; font-size: 13px; color: var(--navy); }
+.eye { display: inline-block; margin: 6px 10px 6px 0; padding: 6px 14px; font-size: 13px; color: var(--navy); }
 .strip-seen { flex: none; max-height: 50%; overflow-y: auto; }
 .row-seen { padding: 0 12px 8px; }
 
@@ -719,9 +720,9 @@ function thin(id, el, layersOf) {
   el.setAttribute('role', 'button');
   el.dataset.see = id;
   if (!on.length) return null;
-  // What shows through is what really lies underneath: the locked thing opened last here, or else the first there is. Where nothing is locked, it is this page's own code, which drew what was pressed.
+  // What shows through is what really lies underneath: the locked thing opened last here, or else the first there is. Where nothing is locked, it is the code this page locks things with.
   const locked = layers.filter(([layer, , , isLong]) => isLong && layer !== 'code');
-  const under = (locked.find(([layer]) => layer === on.at(-1).layer) ?? locked[0])?.[2] || document.querySelector('script').textContent.slice(0, 6000);
+  const under = (locked.find(([layer]) => layer === on.at(-1).layer) ?? locked[0])?.[2] || lockingCode(false)[2];
   el.dataset.under = under.repeat(Math.ceil(6000 / under.length)).slice(0, 6000);
   const oldest = through.length === AT_ONCE && through[0];
   const glass = h('div', { className: 'glass' }, h('div', { className: 'pane' },

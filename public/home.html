@@ -174,7 +174,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
     <a href="#why">Why guided</a>
     <a href="#private">Privacy</a>
     <a href="https://github.com/prayasabhinav/twicesaid" rel="noreferrer">GitHub</a>
-    <a id="mine" class="btn go" href="/chats" hidden>Open my chats</a>
+    <a id="mine" class="btn go" href="/chats">Open my chats</a>
   </nav>
 </header>
 <main>
@@ -188,7 +188,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   </div>
   <!--EXAMPLE-->
   <div class="stage" id="example">
-    <div class="tell"><p id="tell" aria-live="polite">Tanu has asked something. Press <em>Send to my AI</em>.</p><button type="button" id="again" hidden>Start again</button></div>
+    <div class="tell"><p id="tell" aria-live="polite">A made-up chat, to try. Tanu has asked something. Press <em>Send to my AI</em>.</p><button type="button" id="again" hidden>Start again</button></div>
     <div class="screens">
       <div class="screen" id="yours">
         <h2>What you see</h2>
@@ -404,7 +404,7 @@ $('again').onclick = () => {
   $('draft-label').textContent = 'My AI, a draft only you can see';
   $('give-act').hidden = $('send-act').hidden = false;
   newest();
-  tell('Tanu has asked something. Press Send to my AI.');
+  tell('A made-up chat, to try. Tanu has asked something. Press Send to my AI.');
   $('give').focus({ preventScroll: true });
 };
 //END
@@ -457,7 +457,7 @@ for (const [n, says] of [['1', 'A link to one chat goes to three people, each wi
 
 // ---------- seeing through this page ----------
 
-ITSELF.push(['asks', 'What it asks the server', 'For its lettering and pictures, and whether this browser is already signed in, so that it can show the way to your chats. Nothing you do in the example is sent.']);
+ITSELF.push(['asks', 'What it asks the server', 'For its lettering and pictures. Nothing you do in the example is sent.']);
 // The people in the example are made up, and the server has nothing of theirs. So when somebody looks, this page makes keys for them and locks their words here, with the code the chats use.
 const WRITERS = ['Ravi', 'Tanu', 'Asha', 'Tanu', 'Asha'], sample = { note: 'Locking the example.', messages: null };
 const note = h('p', {});   // stands under the example while somebody looks
@@ -522,11 +522,6 @@ function render() {
 render();
 // The example's own buttons turn a draft into a sent message and back, so what lies under it changes.
 $('example').addEventListener('click', (e) => { if (seeing && e.target.closest('#give, #send, #again')) render(); });
-
-// ---------- somebody who is signed in ----------
-
-// A browser keeps the key back when the visit comes from another site's link, so ask from here.
-fetch('/api/state').then((res) => { $('mine').hidden = !res.ok; }).catch(() => {});
 </script>
 </body>
 </html>
