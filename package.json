@@ -1,6 +1,6 @@
 {
   "name": "twicesaid",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A group chat for people who each use their own AI. This is the connector for a person's own AI, which runs on their computer.",
   "license": "MIT",
   "type": "module",

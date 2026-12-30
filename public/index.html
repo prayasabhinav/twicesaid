@@ -192,12 +192,13 @@ details > * + * { margin-top: 10px; }
 .tip { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 8px; border: 1.5px solid var(--navy); border-radius: 10px; padding: 6px 10px; font-size: 14px; background: var(--white); }
 .tip button { min-height: 32px; }
 .ai .label::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: var(--butter); border: 1.5px solid var(--navy); border-radius: 0 4px 4px 4px; }
-/* seeing through: the page keeps its own look, and only the thing that was switched opens a window, in blue */
+/* seeing through: the page keeps its own look. What was switched turns translucent: its words stay, and what lies under them shows through */
 #main, #list { grid-row: 2; }
 #see { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
 #see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
 .thin { cursor: pointer; outline: 1.5px dashed var(--navy); outline-offset: 2px; border-radius: 4px; }
-.thin[aria-expanded="true"] { outline-style: solid; background: #dfe3fb; }
+.thin[aria-expanded="true"] { position: relative; isolation: isolate; outline-style: solid; background: color-mix(in srgb, var(--navy) 9%, transparent); }
+.thin[data-under]:not(.eye)::before { content: attr(data-under) / ""; position: absolute; inset: 0; z-index: -1; overflow: hidden; font: 400 13px/1.35 var(--mono); color: color-mix(in srgb, var(--navy) 34%, transparent); filter: blur(1.4px); white-space: normal; word-break: break-all; text-align: left; }
 .thin:focus-visible { outline-width: 3px; }
 .eye { display: inline-block; margin: 6px 10px 6px 2px; padding: 3px 9px; font-size: 13px; color: var(--navy); }
 .strip-seen { flex: none; max-height: 50%; overflow-y: auto; }
@@ -214,6 +215,8 @@ details > * + * { margin-top: 10px; }
 .glass .layers button { min-height: 32px; padding: 4px 11px; border-radius: 16px; border-color: transparent; font-size: 13px; }
 .glass .layers button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
 .glass .layer { margin-top: 10px; }
+.glass .age-1 > :not(.part) { opacity: .84; }
+.glass .age-2 > :not(.part) { opacity: .7; }
 .glass button.text { min-height: 28px; padding: 2px 0; font-size: 13px; }
 .held { font: 13px/1.5 var(--mono); color: var(--navy); overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; word-break: break-all; }
 .held.lines { word-break: normal; }
@@ -668,7 +671,7 @@ function entry(m, chat) {
 // ---------- seeing through ----------
 
 // Off until the person turns it on, and off again when the page is opened. The page keeps its look and its places. Each small part of it only gets a dashed edge, and can be pressed.
-// The part that was pressed opens a window beneath it, with a switch for each layer under the surface. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
+// The part that was pressed turns translucent, so that its own words are still read and what lies under them shows. A window opens beneath it, with a switch for each layer. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
 let seeing = false, through = [], draw = render;   // through: each layer that is on, and when it was opened. draw: draws whichever page is being shown
 const unfolded = new Set(), tried = new Map();   // long things shown whole; what came of trying a lock
 const PAGES = {
@@ -704,6 +707,9 @@ function thin(id, el, layersOf) {
   el.setAttribute('role', 'button');
   el.dataset.see = id;
   if (!on.length) return null;
+  // What shows through the words is the real locked thing under them: the one opened last here, or else the first there is.
+  const locked = layers.filter(([layer, , , isLong]) => isLong && layer !== 'code');
+  if (locked.length) el.dataset.under = (locked.find(([layer]) => layer === on.at(-1).layer) ?? locked[0])[2].repeat(4);
   const oldest = through.length === AT_ONCE && through[0];
   return h('div', { className: 'glass' },
     h('div', { className: 'layers' }, layers.map(([layer, name]) => {
@@ -713,7 +719,7 @@ function thin(id, el, layersOf) {
     })),
     layers.filter(([layer]) => on.some((o) => o.layer === layer)).map(([layer, name, says, isLong]) => {
       const one = on.find((o) => o.layer === layer);
-      return h('div', { className: 'layer' }, h('div', { className: 'part' }, name, h('span', { className: 'opened' }, `, opened ${second(one.at)}${one === oldest ? ', next to close' : ''}`)),
+      return h('div', { className: `layer age-${through.length - 1 - through.indexOf(one)}` }, h('div', { className: 'part' }, name, h('span', { className: 'opened' }, `, opened ${second(one.at)}${one === oldest ? ', next to close' : ''}`)),
         isLong ? longThing(`${id} ${layer}`, says, layer === 'code' ? 'lines' : '') : h('div', { className: 'says' }, says));
     }));
 }
