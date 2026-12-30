@@ -197,25 +197,34 @@ details > * + * { margin-top: 10px; }
 #see { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
 #see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
 /*SEE*/
-.thin { cursor: pointer; outline: 1.5px dashed var(--navy); outline-offset: 2px; border-radius: 4px; }
-.thin[aria-expanded="true"] { position: relative; isolation: isolate; outline-style: solid; background: color-mix(in srgb, var(--navy) 9%, transparent); }
-.thin[data-under]:not(.eye)::before { content: attr(data-under) / ""; position: absolute; inset: 0; z-index: -1; overflow: hidden; font: 400 13px/1.35 var(--mono); color: color-mix(in srgb, var(--navy) 34%, transparent); filter: blur(1.4px); white-space: normal; word-break: break-all; text-align: left; }
+/* A part that can be pressed has its own place: a dashed edge, with room between it and the words. */
+.thin { cursor: pointer; outline: 1.5px dashed color-mix(in srgb, var(--navy) 55%, transparent); outline-offset: -1.5px; border-radius: 10px; padding: 10px 14px; margin-block: 4px; }
+.thin:hover { outline-color: var(--navy); }
+.who .thin, .label.thin, span.thin:not(.eye) { display: inline-block; padding: 4px 11px; margin-right: 4px; }
+.label.thin { display: table; }
+.asked.thin { border-left: 0; padding-left: 26px; background: linear-gradient(var(--salmon) 0 0) no-repeat 13px 50% / 3px calc(100% - 20px); }
+/* Pressed, it turns to glass: the locked letters it came as lie under it, and are seen through it. */
+.thin[aria-expanded="true"] { position: relative; isolation: isolate; outline: 1.5px solid var(--navy); background-color: color-mix(in srgb, var(--navy) 7%, var(--white)); }
+[data-under]:not(.eye)::before { content: attr(data-under) / ""; position: absolute; inset: 0; padding: 2px 7px; z-index: -1; overflow: hidden; border-radius: inherit; font: 500 13px/18px var(--mono); color: color-mix(in srgb, var(--navy) 62%, transparent); white-space: normal; word-break: break-all; text-align: left; }
+.thin[data-under]::before { color: color-mix(in srgb, var(--navy) 36%, transparent); filter: blur(1.3px); }
 .thin:focus-visible { outline-width: 3px; }
-.eye { display: inline-block; margin: 6px 10px 6px 2px; padding: 3px 9px; font-size: 13px; color: var(--navy); }
+.eye { display: inline-block; margin: 6px 10px 6px 2px; padding: 6px 14px; font-size: 13px; color: var(--navy); }
 .strip-seen { flex: none; max-height: 50%; overflow-y: auto; }
 .row-seen { padding: 0 12px 8px; }
 
-.who .thin { outline-offset: 0; }
 .opened { font-weight: 400; color: var(--soft); }
 .says { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .see-front { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--soft); }
 .see-front .glass { flex: 1 1 100%; }
-#see .glass { flex: 0 0 min(100%, 720px); margin-inline: calc((100% - min(100%, 720px)) / 2); max-height: 45dvh; overflow-y: auto; margin-block: 8px; }
-.glass { grid-column: 2; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #dfe3fb; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
-.glass .layers { display: flex; flex-wrap: wrap; gap: 4px; }
+#see .glass { flex: 0 0 min(100%, 720px); margin-inline: calc((100% - min(100%, 720px)) / 2); margin-block: 8px; }
+#see .pane { max-height: 45dvh; overflow-y: auto; }
+/* The window is a pane of frosted glass laid on the same locked letters. They are sharp round its edge and blurred under it. */
+.glass { grid-column: 2; position: relative; isolation: isolate; margin-block: 8px; padding: 21px; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--navy) 10%, var(--white)); font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
+.pane { padding: 14px 16px 16px; border-radius: 9px; background: color-mix(in srgb, var(--white) 66%, transparent); -webkit-backdrop-filter: blur(2.5px); backdrop-filter: blur(2.5px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--white) 85%, transparent); }
+.glass .layers { display: flex; flex-wrap: wrap; gap: 6px; }
 .glass .layers button { min-height: 32px; padding: 4px 11px; border-radius: 16px; border-color: transparent; font-size: 13px; }
 .glass .layers button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
-.glass .layer { margin-top: 10px; }
+.glass .layer { margin-top: 14px; }
 .glass .age-1 > :not(.part) { opacity: .84; }
 .glass .age-2 > :not(.part) { opacity: .7; }
 .glass button.text { min-height: 28px; padding: 2px 0; font-size: 13px; }
@@ -677,8 +686,8 @@ function entry(m, chat) {
 // ---------- seeing through ----------
 
 //SEE
-// Off until the person turns it on, and off again when the page is opened. The page keeps its look and its places. Each small part of it only gets a dashed edge, and can be pressed.
-// The part that was pressed turns translucent, so that its own words are still read and what lies under them shows. A window opens beneath it, with a switch for each layer. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
+// Off until the person turns it on, and off again when the page is opened. The page keeps its words and its colours. Each small part of it gets a dashed edge with some room inside, and can be pressed.
+// The part that was pressed turns translucent, so that its own words are still read and what lies under them shows. A window of frosted glass, over the same letters, opens beneath it, with a switch for each layer. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
 let seeing = false, through = [], draw = render;   // through: each layer that is on, and when it was opened. draw: draws whichever page is being shown
 const unfolded = new Set(), tried = new Map();   // long things shown whole; what came of trying a lock
 // Given an instant, gives back the clock's time with its seconds.
@@ -710,11 +719,12 @@ function thin(id, el, layersOf) {
   el.setAttribute('role', 'button');
   el.dataset.see = id;
   if (!on.length) return null;
-  // What shows through the words is the real locked thing under them: the one opened last here, or else the first there is.
+  // What shows through is what really lies underneath: the locked thing opened last here, or else the first there is. Where nothing is locked, it is this page's own code, which drew what was pressed.
   const locked = layers.filter(([layer, , , isLong]) => isLong && layer !== 'code');
-  if (locked.length) el.dataset.under = (locked.find(([layer]) => layer === on.at(-1).layer) ?? locked[0])[2].repeat(4);
+  const under = (locked.find(([layer]) => layer === on.at(-1).layer) ?? locked[0])?.[2] || document.querySelector('script').textContent.slice(0, 6000);
+  el.dataset.under = under.repeat(Math.ceil(6000 / under.length)).slice(0, 6000);
   const oldest = through.length === AT_ONCE && through[0];
-  return h('div', { className: 'glass' },
+  const glass = h('div', { className: 'glass' }, h('div', { className: 'pane' },
     h('div', { className: 'layers' }, layers.map(([layer, name]) => {
       const it = h('button', { type: 'button', ariaPressed: String(on.some((o) => o.layer === layer)), onclick: () => pressed(`${id}|${layer}`, () => { through = turn(through, id, layer, Date.now()); }) }, name);
       it.dataset.see = `${id}|${layer}`;
@@ -724,7 +734,9 @@ function thin(id, el, layersOf) {
       const one = on.find((o) => o.layer === layer);
       return h('div', { className: `layer age-${through.length - 1 - through.indexOf(one)}` }, h('div', { className: 'part' }, name, h('span', { className: 'opened' }, `, opened ${second(one.at)}${one === oldest ? ', next to close' : ''}`)),
         isLong ? longThing(`${id} ${layer}`, says, layer === 'code' ? 'lines' : '') : h('div', { className: 'says' }, says));
-    }));
+    })));
+  glass.dataset.under = el.dataset.under;
+  return glass;
 }
 // The same for a thing that is itself a button or has no place of its own: gives back a small switch with a name on it, and its window.
 function eye(id, name, layersOf) {

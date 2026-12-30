@@ -492,6 +492,7 @@ function seeExample(el, i, side) {
     part(':scope > p:not(.who), .asked, .card > :last-child', 'words', () => [...asInAChat(layers.words), lockingCode(m.draft)]),
   ].filter(Boolean));
 }
+let placed = false;   // whether the example has been put back at its last message since somebody began to look
 // Draws what belongs to seeing through, from the beginning each time. The rest of the page is never touched.
 function render() {
   for (const el of document.querySelectorAll('.glass, .eye')) el.remove();
@@ -502,7 +503,7 @@ function render() {
   }
   $('see').replaceChildren(...seeLine());
   note.remove();
-  if (!seeing) return;
+  if (!seeing) { placed = false; return; }
   if (!sample.messages && !sample.begun) {
     sample.begun = true;
     lockExample().then(() => (sample.note = 'Nothing here is on the server. This page has just made keys for these made-up people and locked their words, with the code the chats use. Press one to see what a server would have.'),
@@ -511,6 +512,8 @@ function render() {
   note.textContent = sample.note;
   $('example').append(note);
   if (sample.messages) for (const side of ['yours', 'theirs']) $(side).querySelectorAll('.msg').forEach((el, i) => seeExample(el, i, side));
+  // The edges take up room, so the last message, with its button, is brought back into sight.
+  if (sample.messages && !placed) { placed = true; for (const el of document.querySelectorAll('.thread')) el.scrollTop = el.scrollHeight; }
   const promise = $('promise');
   promise.append(...[thin('promise', promise.firstElementChild, () => [['sees', 'What the server does see', 'Which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. It also sees the network address you come from.'], lockingCode(false)])].filter(Boolean));
   $('way-invited').append(...eye('link', 'What opening your link sends', () => [['sent', 'What the server is sent', 'The part of the link before the #. It says which invitation this is.'], ['kept', 'What stays here', 'The part after the #. It is the key to the chat, and a browser does not send it.']]));
