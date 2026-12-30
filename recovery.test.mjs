@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { serve } from './server.mjs';
+import { newKey, seal } from './client.mjs';
 
 let chromium;
 try { ({ chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright')); } catch {}
@@ -18,18 +19,23 @@ const skip = chromium ? false : 'Playwright is not installed';
 // Two made-up people in one chat, on a server that can be stopped and started again on the same port.
 async function chat(t) {
   const file = join(mkdtempSync(join(tmpdir(), 'recovery-')), 'a.db');
-  let server, port = 0;
+  let server, browser, db, port = 0;
   const start = async () => { server = serve({ file, port }); await new Promise((r) => server.once('listening', r)); port = server.address().port; };
   const stop = () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); };
+  t.after(async () => { await browser?.close(); db?.close(); await stop(); });
   await start();
-  const db = new DatabaseSync(file);
-  for (const [id, name] of [['p1', 'Asha'], ['p2', 'Ravi']]) db.prepare('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)').run(id, name, createHash('sha256').update(id).digest('hex'));
-  db.exec("INSERT INTO chat (id, name, owner_id) VALUES ('c', 'Seeds', 'p1'); INSERT INTO member (chat_id, person_id) VALUES ('c', 'p1'), ('c', 'p2')");
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  t.after(async () => { await browser.close(); db.close(); await stop(); });
-  const open = async (key) => {
+  db = new DatabaseSync(file);
+  const key = newKey(), own = { p1: newKey(), p2: newKey() };
+  db.prepare("INSERT INTO chat (id, name, owner_id, ask_prompt) VALUES ('c', ?, 'p1', 0)").run(await seal(key, ['chat name', 'c'], 'Seeds'));
+  for (const [id, name] of [['p1', 'Asha'], ['p2', 'Ravi']]) {
+    db.prepare('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)').run(id, await seal(own[id], ['me', id], name), createHash('sha256').update(id).digest('hex'));
+    db.prepare("INSERT INTO member (chat_id, person_id, key) VALUES ('c', ?, ?)").run(id, await seal(own[id], ['chat key', 'c'], key));
+    db.prepare("INSERT INTO called (chat_id, person_id, name) VALUES ('c', ?, ?)").run(id, await seal(key, ['name', 'c', id], name));
+  }
+  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const open = async (id) => {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } }), page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/k/${key}`);
+    await page.goto(`http://127.0.0.1:${port}/k/${id}#${own[id]}`);
     await page.locator('#messages').waitFor();
     return { context, page };
   };
@@ -43,7 +49,7 @@ async function chat(t) {
     while (JSON.stringify(await got()) !== JSON.stringify(want) && Date.now() < until) await page.waitForTimeout(100);
     assert.deepEqual(await got(), want);
   };
-  return { db, open, say, shows, start, stop, port: () => port };
+  return { db, key, open, say, shows, start, stop, port: () => port };
 }
 
 test('after the network drops and returns, and after a restart, a page shows each message once', { skip }, async (t) => {
@@ -65,7 +71,7 @@ test('after the network drops and returns, and after a restart, a page shows eac
 });
 
 test('after a spell of error pages, as during a deploy, a page catches up with nobody writing', { skip }, async (t) => {
-  const { db, open, shows, start, stop, port } = await chat(t);
+  const { db, key, open, shows, start, stop, port } = await chat(t);
   const asha = await open('p1');
   await stop();
   const bad = createServer((req, res) => { res.statusCode = 502; res.end('<h1>502</h1>'); }).listen(port());
@@ -73,6 +79,6 @@ test('after a spell of error pages, as during a deploy, a page catches up with n
   bad.closeAllConnections();
   await new Promise((r) => bad.close(r));
   await start();
-  db.exec("INSERT INTO message (id, chat_id, sender_id, by_claude, text, at, sent) VALUES ('m', 'c', 'p1', 0, 'line-9', 1, 1)");
+  db.prepare("INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES ('m', 'c', 'p1', 0, 0, ?, 1, 1)").run(await seal(key, ['message', 'c', 'm', 'p1', 0, 0], { text: 'line-9' }));
   await shows(asha, ['line-9']);
 });

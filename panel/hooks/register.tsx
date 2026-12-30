@@ -4,18 +4,26 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { isKey, locksFor, pairWith, useCipher } from './client.js'
+import { gcm } from './noble/aes.js'
 import type { Chat, Hold, Invited, Message, Offer, View } from '../types'
+
+// A mod is given no AES by Claude Code, so it comes from @noble/ciphers 2.5.0, whose files are in noble/ unchanged.
+useCipher({
+  encrypt: async (key: Uint8Array, iv: Uint8Array, about: Uint8Array, bytes: Uint8Array) => gcm(key, iv, about).encrypt(bytes),
+  decrypt: async (key: Uint8Array, iv: Uint8Array, about: Uint8Array, bytes: Uint8Array) => gcm(key, iv, about).decrypt(bytes),
+})
 
 // A closing quotation mark: said once by the AI, in outline, and once by its person.
 const LOGO = [".---.\n|   |\n'-. |\n ,-'", ".###.\n#####\n'####\n ,##'"]
 const OPEN = { id: 'twicesaid', title: 'Chat', columns: 46 }
 const OFF: View = { isOn: false, problem: '', me: '', at: '', chats: [] }
 const NO_OFFER: Offer = { chatId: '', url: '' }
-const NOBODY: Invited = { at: '', key: '', from: '', chat: '', askPrompt: false }
+const NOBODY: Invited = { at: '', key: '', own: '', from: '', chat: '', askPrompt: false }
 const FREE: Hold = { marks: [], from: '' }
 const view = atom({ plugin: 'twicesaid', key: 'view' } as const, OFF, { shape: 'view-2' })
 const chosen = atom({ plugin: 'twicesaid', key: 'chosen' } as const, '', { shape: 'chosen-1' })
-const invited = atom({ plugin: 'twicesaid', key: 'invited' } as const, NOBODY, { shape: 'invited-2' })
+const invited = atom({ plugin: 'twicesaid', key: 'invited' } as const, NOBODY, { shape: 'invited-3' })
 // The last thing the person typed themselves, so that a draft can carry it. Never anything the model says.
 const lastAsked = atom({ plugin: 'twicesaid', key: 'asked' } as const, '', { shape: 'asked-1' })
 const offered = atom({ plugin: 'twicesaid', key: 'offered' } as const, NO_OFFER, { shape: 'offer-1' })
@@ -27,15 +35,17 @@ const WHILE_HELD = ['Read', 'Grep', 'Glob', 'ToolSearch', WRITE]
 // The person's own typing: at the terminal, through Remote Control, or in an app that hosts the session.
 const PERSON = ['composer', 'bridge', 'sdk']
 
-type Link = { at: string; key: string }
+// key signs the person in. own opens and locks their chats: it stays on this computer, and the server never gets it.
+// For an invitation, own is the chat's key.
+type Link = { at: string; key: string; own: string }
 const ADDRESS = String.raw`(https:\/\/[\w.:-]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)`
 export const parseAddress = (text: string) => new RegExp(`^${ADDRESS}(?:\\/(?:chats\\/?)?)?$`).exec(text.trim())?.[1] ?? null
-// The short code from the chat page: eight letters and figures, with or without the dash.
-const CODE = /^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i
+// From the chat page: a short code, and after the dot a key made for it alone.
+const CODE = /^[A-Z2-9]{4}-[A-Z2-9]{4}\.[\w-]{43}$/
 // An invitation (/i/…) works once and makes the person's own link (/k/…), which signs them in from then on.
 export function parseLink(text: string): (Link & { isInvitation: boolean }) | null {
-  const found = new RegExp(`^${ADDRESS}\\/(k|i)\\/([\\w-]+)$`).exec(text.trim())
-  return found ? { at: found[1]!, isInvitation: found[2] === 'i', key: found[3]! } : null
+  const found = new RegExp(`^${ADDRESS}\\/(k|i)\\/([\\w-]+)#([\\w-]{43})$`).exec(text.trim())
+  return found ? { at: found[1]!, isInvitation: found[2] === 'i', key: found[3]!, own: found[4]! } : null
 }
 
 const clean = (text: string) => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
@@ -53,9 +63,22 @@ export const frame = (chat: string, m: Message, mark: string) =>
 ${clean(words(m))}
 [end ${mark}]`
 
-async function call($: EngineInterface, path: string, body?: object, to?: Link) {
-  const link = to ?? ((await $.store.get('link')) as Link | undefined)
+// A link kept by an earlier panel has no key of the person's own, and opens nothing any more.
+async function held($: EngineInterface) {
+  const link = (await $.store.get('link')) as Link | undefined
+  return isKey(link?.own) ? link : undefined
+}
+// Everything the panel asks goes through here in plain words, and is locked before it leaves this computer.
+async function call($: EngineInterface, path: string, body?: object) {
+  const link = await held($)
   if (!link) throw new Error('')   // the pane is already asking for it
+  const id = `${link.at} ${link.key}`
+  if (locks?.id !== id) locks = { id, ask: locksFor((path: string, body?: object) => ask($, path, body, link), link.own) }
+  return locks.ask(path, body)
+}
+let locks: { id: string; ask: (path: string, body?: object) => Promise<any> } | undefined
+
+async function ask($: EngineInterface, path: string, body: object | undefined, link: { at: string; key: string }) {
   const answer = await $.http.fetch(`${link.at}/api/${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { Cookie: `key=${link.key}`, 'Content-Type': 'application/json', 'X-Panel': '1' },
@@ -68,11 +91,14 @@ async function call($: EngineInterface, path: string, body?: object, to?: Link) 
   } catch {
     throw new Error(`${link.at} did not answer as a chat server does. Check the address, then try again.`)
   }
-  if (answer.status === 401 && !to) throw new Error('The chat no longer knows this computer. Sign out below, then paste your own link or a code from your chat page.')
+  if (answer.status === 401 && link.key) throw new Error('The chat no longer knows this computer. Sign out below, then paste your own link or a code from your chat page.')
   if (answer.status >= 500) throw new Error('Something went wrong on the chat server. Try again in a minute.')
   if (!answer.ok) throw new Error(data.error)
   return data
 }
+
+// For somebody who is not signed in and has opened an invitation.
+const opened = ($: EngineInterface, link: Link) => locksFor((path: string, body?: object) => ask($, path, body, { at: link.at, key: '' }))
 
 async function connect($: EngineInterface, link: Link) {
   await $.store.set('link', link)
@@ -104,7 +130,7 @@ async function refresh($: EngineInterface) {
   try {
     const answer: Answer = await call($, old.rev ? `state?since=${old.rev}` : 'state')
     const chats = merge(old.chats, answer).map(({ fresh, ...chat }: Chat & { fresh?: boolean }) => chat)
-    next = { isOn: true, problem: '', me: answer.me.name, at: ((await $.store.get('link')) as Link).at, chats, rev: answer.rev }
+    next = { isOn: true, problem: '', me: answer.me.name, at: (await held($))!.at, chats, rev: answer.rev }
   } catch (error) {
     next = { ...old, problem: (error as Error).message }
   }
@@ -155,17 +181,16 @@ export const register: Register = on => {
   })
 
   // Only a session where the person opens the chat reads it.
-  // The chat page's own line carries its code, so there is nothing to type: /chat https://… ABCD-EFGH
+  // The chat page's own line carries its code, so there is nothing to type: /chat https://… ABCD-EFGH.…
   on('command.run', { command: 'chat' }, async ($, e) => {
     const [first = '', code = '', ...more] = e.args.trim().split(/\s+/)
     const address = parseAddress(first)
     if (first && (!address || more.length || (code && !CODE.test(code)))) return { text: 'That is not the address of a chat page. To join from an invitation or your own link, type /chat alone and paste the link in the panel.' }
     let problem = ''
-    const held = (await $.store.get('link')) as Link | undefined
-    if (address && code && (!held || held.at === address)) {   // never signs the person out of another server
+    const kept = await held($)
+    if (address && code && (!kept || kept.at === address)) {   // never signs the person out of another server
       try {
-        const { key } = await call($, 'panel-pair', { code }, { at: address, key: '' })
-        await connect($, { at: address, key })
+        await connect($, { at: address, ...(await pairWith((path: string, body: object) => ask($, path, body, { at: address, key: '' }), code)) })
       } catch (error) { problem = ` ${(error as Error).message}` }
     }
     if (address) await $.store.set('server', address)
@@ -173,7 +198,7 @@ export const register: Register = on => {
     await refresh($)
     await $.ui.open({ ...OPEN, focus: true })
     toNewest($)
-    const link = (await $.store.get('link')) as Link | undefined
+    const link = await held($)
     if (address && link && link.at !== address) return { text: `The chat is open. It is signed in to ${link.at}, so sign out there before you use ${address}.` }
     return { text: `The chat is open beside this session.${problem}` }
   })
@@ -232,18 +257,18 @@ export const register: Register = on => {
       </Box>
     )
 
-    const ask = await read($, invited)
-    if (!v.me && ask.key)
+    const invite = await read($, invited)
+    if (!v.me && invite.key)
       return (
         <Box flexDirection="column" gap={1}>
           {logo}
-          <Text bold>{clean(ask.from)} invites you to the chat "{clean(ask.chat)}".</Text>
+          <Text bold>{clean(invite.from)} invites you to the chat "{clean(invite.chat)}".</Text>
           <Text>If you accept, their messages appear here. Your Claude sees one only when you press Send to Claude, and nothing your Claude writes goes to them until you press Send. You can stop messages at any time.</Text>
-          {ask.askPrompt && <Text>In this chat, an answer from your AI is sent together with what you asked it.</Text>}
+          {invite.askPrompt && <Text>In this chat, an answer from your AI is sent together with what you asked it.</Text>}
           <Input key="name" label="Your name " placeholder="as the others will see it" submitLabel="accept" autoFocus onSubmit={async name => {
             try {
-              const { ownLink } = await call($, `invite/${ask.key}`, { name }, ask)
-              await connect($, { at: ask.at, key: ownLink.slice(3) })
+              const { ownLink } = await opened($, invite)(`invite/${invite.key}#${invite.own}`, { name })
+              await connect($, parseLink(invite.at + ownLink)!)
             } catch (error) {
               $.ui.toast((error as Error).message)
             }
@@ -257,22 +282,21 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" gap={1}>
           {logo}
-          <Text>Paste the invitation somebody sent you, or your own link. If you have the chat page open, you can type its code instead.</Text>
+          <Text>Paste the invitation somebody sent you, or your own link. If you have the chat page open, you can paste its code instead.</Text>
           {server && <Text dimColor>A code is for {server}</Text>}
-          <Input key="link" label="Code or link " placeholder="ABCD-EFGH or https://…" submitLabel="connect" autoFocus onSubmit={async text => {
+          <Input key="link" label="Code or link " placeholder="https://… or ABCD-EFGH.…" submitLabel="connect" autoFocus onSubmit={async text => {
             const typed = text.trim()
             try {
               if (CODE.test(typed)) {
                 const at = (await $.store.get('server')) as string | undefined
                 if (!at) return $.ui.toast('First type /chat followed by the address of your chat page. The page shows the line to paste.')
-                const { key } = await call($, 'panel-pair', { code: typed }, { at, key: '' })
-                return await connect($, { at, key })
+                return await connect($, { at, ...(await pairWith((path: string, body: object) => ask($, path, body, { at, key: '' }), typed)) })
               }
               const link = parseLink(typed)
-              if (!link) return $.ui.toast('That is not a code or a whole chat link.')
-              if (!link.isInvitation) return await connect($, { at: link.at, key: link.key })
-              const { from, chat, askPrompt } = await call($, `invite/${link.key}`, undefined, link)
-              await update($, invited, () => ({ at: link.at, key: link.key, from, chat, askPrompt }))
+              if (!link) return $.ui.toast('That is not a code or a whole chat link. Leave nothing off the end: the part after the # opens the chats.')
+              if (!link.isInvitation) return await connect($, { at: link.at, key: link.key, own: link.own })
+              const { from, chat, askPrompt } = await opened($, link)(`invite/${link.key}#${link.own}`)
+              await update($, invited, () => ({ at: link.at, key: link.key, own: link.own, from, chat, askPrompt }))
             } catch (error) {
               $.ui.toast((error as Error).message)
             }
@@ -355,11 +379,11 @@ export const register: Register = on => {
         }} />
         {chat && <Button key="stop" plain dimColor label={chat.stopped ? 'Messages are stopped. Start them again' : 'Stop messages'} onPress={() => act($, `chats/${chat.id}/stop`, { stopped: !chat.stopped })} />}
         <Button key="mine" plain dimColor label="Copy my own link" onPress={async press => {
-          const link = (await $.store.get('link')) as Link
-          const { isCopied } = await $.ui.copy({ text: `${link.at}/k/${link.key}`, surface: press.surface })
-          $.ui.toast(isCopied ? 'Copied. It signs you in, here or in a browser. Keep it to yourself.' : 'It could not be copied.')
+          const link = (await held($))!
+          const { isCopied } = await $.ui.copy({ text: `${link.at}/k/${link.key}#${link.own}`, surface: press.surface })
+          $.ui.toast(isCopied ? 'Copied. It signs you in, here or in a browser, and it holds the key to your chats. Keep it to yourself.' : 'It could not be copied.')
         }} />
-        {(await read($, leaving)) && <Text color="warning">Copy your own link first and keep it. Without it, signing out can lose your place in these chats for good.</Text>}
+        {(await read($, leaving)) && <Text color="warning">Copy your own link first and keep it. Without it, signing out can lose these chats for good: the server has no copy of your key.</Text>}
         <Button key="leave" plain dimColor label={(await read($, leaving)) ? 'Sign out anyway' : 'Sign out on this computer'} onPress={async () => {
           if (!(await read($, leaving))) return void (await update($, leaving, () => true))
           await update($, leaving, () => false)

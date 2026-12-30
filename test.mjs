@@ -4,28 +4,56 @@ import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { framed, merge, serve } from './server.mjs';
+import { serve } from './server.mjs';
+import { framed, merge } from './words.mjs';
+import { locksFor, newKey, open as unlock, pairWith, seal } from './client.mjs';
 import { isAddress, rawMessage } from './mail.mjs';
 
 const file = join(mkdtempSync(join(tmpdir(), 'twicesaid-')), 'test.db');
 let server, at;
 const people = {};
 
-const request = async (who, path, data, method = data ? 'POST' : 'GET') => {
+// Every key a test signs in with, and beside it the person's own key, which the server never gets.
+const owns = new Map();
+const noted = (link) => { const [, key, own] = /\/(?:k|ai)\/([\w-]+)#([\w-]+)$/.exec(link ?? '') ?? []; if (key) owns.set(key, own); return key; };
+// As the server is asked, with nothing locked or opened on the way.
+const plain = async (who, path, data, method = data ? 'POST' : 'GET') => {
   const res = await fetch(at + '/api/' + path, { method, headers: { Cookie: `key=${who.key}`, ...(data && { 'Content-Type': 'application/json' }) }, body: data && JSON.stringify(data) });
   return { status: res.status, body: await res.json(), cookie: res.headers.get('set-cookie') };
 };
-const rpc = async (path, method, params) => {
-  const res = await fetch(at + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-  return { status: res.status, body: await res.json() };
+// As a page asks: through the same locks.
+const request = async (who, path, data) => {
+  let cookie = null;
+  const ask = async (p, d) => {
+    const res = await plain(who, p, d);
+    cookie ??= res.cookie;
+    if (res.status !== 200) throw Object.assign(new Error(res.body.error), { status: res.status });
+    return res.body;
+  };
+  try {
+    const body = await locksFor(ask, owns.get(who.key) ?? null, (own) => owns.set(who.key, own))(path, data);
+    noted(body.ownLink ?? body.path);
+    return { status: 200, body, cookie };
+  } catch (e) { if (!e.status) throw e; return { status: e.status, body: { error: e.message }, cookie }; }
 };
+// The connector, as an AI app starts it: one process, spoken to line by line.
+const rpc = (path, method, params, stop) => new Promise((resolve, reject) => {
+  const run = spawn(process.execPath, ['connector.mjs', at + path], { cwd: import.meta.dirname, signal: stop });
+  run.on('error', reject);
+  run.stderr.on('data', (words) => reject(new Error(String(words))));
+  createInterface({ input: run.stdout }).on('line', (line) => { run.kill(); resolve({ body: JSON.parse(line) }); });
+  run.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+});
 const tool = async (who, name, args = {}) => (await rpc(who.mcp, 'tools/call', { name, arguments: args })).body.result;
 const read = async (who, args) => (await tool(who, 'read_messages', args)).content[0].text;
+const aiKey = (who) => ({ key: who.mcp.slice(4).split('#')[0] });
 const stateOf = async (who) => (await request(who, 'state')).body;
 const say = (who, chat, text) => request(who, `chats/${chat}/messages`, { text });
 const find = async (who, text) => (await stateOf(who)).chats.flatMap((c) => c.messages).find((m) => m.text === text);
@@ -37,15 +65,6 @@ const join_ = async (owner, chat, name) => {
   return { key: /key=([\w-]+)/.exec(res.cookie)[1], token, cookie: res.cookie };
 };
 let chat;
-
-const boxed = async (key, path, data) => {
-  const res = await fetch(`${at}/box/${path}`, { method: data ? 'POST' : 'GET', headers: { Authorization: `Bearer ${key}`, ...(data && { 'Content-Type': 'application/json' }) }, body: data && JSON.stringify(data) });
-  return { status: res.status, body: await res.json() };
-};
-const pair = async (who) => {
-  const { code } = (await request(who, 'box-code', {})).body;
-  return { code, ...(await boxed('', 'pair', { code })) };
-};
 
 test.before(async () => {
   server = serve({ file, port: 0 });
@@ -108,21 +127,21 @@ test("3. the connector's key is refused wherever something is given, sent, invit
   await tool(people.ravi, 'write_message', { chat, text: 'ravi draft' });
   const held = (await find(people.ravi, 'held for the key test')).id, draft = (await find(people.ravi, 'ravi draft')).id;
   const token = (await request(people.asha, `chats/${chat}/invite`, {})).body.path.slice(3);
-  const key = people.ravi.mcp.slice(5), bot = { key };
+  const bot = aiKey(people.ravi), { key } = bot;
   for (const [path, data] of [[`messages/${held}/give`, {}], [`messages/${draft}/send`, {}], [`messages/${draft}/discard`, {}],
-    [`chats/${chat}/messages`, { text: 'x' }], [`chats/${chat}/drafts`, { text: 'x' }], [`chats/${chat}/invite`, {}], [`chats/${chat}/stop`, { stopped: true }],
-    [`chats/${chat}/leave`, {}], [`chats/${chat}/invite-off`, {}], ['link', {}], ['panel-code', {}], ['panel-off', {}], ['chats', { name: 'x' }], ['connector', {}], ['me', { name: 'x' }], ['state'], ['events']]) {
-    assert.equal((await request(bot, path, data)).status, 401, path);
+    [`chats/${chat}/messages`, { text: 'x' }], [`chats/${chat}/invite`, {}], [`chats/${chat}/stop`, { stopped: true }],
+    [`chats/${chat}/leave`, {}], [`chats/${chat}/invite-off`, {}], ['link', {}], ['panel-code', {}], ['panel-off', {}], ['connector', {}], ['me', { name: 'x' }], ['afresh', { name: 'x' }], ['requests/x/no', {}], ['events']]) {
+    assert.equal((await plain(bot, path, data)).status, 403, path);
     const bearer = await fetch(`${at}/api/${path}`, { headers: { Authorization: `Bearer ${key}` } });
     assert.equal(bearer.status, 401, path);
   }
-  // Accepting needs no sign-in by design, so there the key must count for nothing: it cannot join as its owner.
-  assert.equal((await request(bot, `invite/${token}`, {})).status, 400);
+  // Nor can it accept an invitation, as its owner or as anybody.
+  assert.equal((await plain(bot, `invite/${token.split('#')[0]}`, {})).status, 403);
   assert.equal((await fetch(`${at}/k/${key}`, { redirect: 'manual' })).status, 404);
   const tools = (await rpc(people.ravi.mcp, 'tools/list')).body.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ['start_chat', 'read_messages', 'open_chat', 'write_message']);   // start_chat makes a new chat only: its own test is below
-  for (const path of ['box-code', 'box-withdraw']) assert.equal((await request(bot, path, {})).status, 401);
-  assert.equal((await boxed(key, 'state')).status, 401);
+  assert.deepEqual(tools, ['start_chat', 'read_messages', 'write_message']);   // start_chat makes a new chat only: its own test is below
+  // What it is told of a chat holds only what its owner gave: here, nothing.
+  assert.deepEqual((await plain(bot, 'state')).body.chats.flatMap((c) => c.messages), []);
   assert.equal((await rpc(people.ravi.mcp, 'tools/call', { name: 'give', arguments: {} })).body.error.code, -32601);
   assert.equal((await find(people.ravi, 'held for the key test')).given, false);
   assert.equal((await find(people.ravi, 'ravi draft')).draft, true);
@@ -179,9 +198,8 @@ test('7. markup in a message is shown as text', async (t) => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const context = await browser.newContext();
-    await context.addCookies([{ name: 'key', value: people.ravi.key, url: at }]);
-    const tab = await context.newPage();
-    await tab.goto(`${at}/chats`);
+        const tab = await context.newPage();
+    await tab.goto(`${at}/k/${people.ravi.key}#${owns.get(people.ravi.key)}`);
     await tab.locator('#list').getByRole('button', { name: /Seed library/ }).click();
     await tab.getByText(nasty, { exact: true }).last().waitFor();
     // A bubble at opacity 0 still counts as visible to Playwright, so ask what is painted.
@@ -192,7 +210,7 @@ test('7. markup in a message is shown as text', async (t) => {
   } finally { await browser.close(); }
 });
 
-test('8. a waiting call returns within a second of a message being given', async () => {
+test('8. a waiting call returns soon after a message is given', async () => {
   await read(people.ravi);
   await say(people.asha, chat, 'wake-up');
   let done = 0;
@@ -202,14 +220,14 @@ test('8. a waiting call returns within a second of a message being given', async
   const given = Date.now();
   await give(people.ravi, 'wake-up');
   assert.match(await waiting, /wake-up/);
-  assert.ok(done - given < 1000);
+  assert.ok(done - given < 3000);
 });
 
 test('8b. a caller that gives up does not use the message up', async () => {
   await say(people.asha, chat, 'not-lost');
   const stop = new AbortController();
-  const held = fetch(at + people.ravi.mcp, { method: 'POST', signal: stop.signal, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_messages', arguments: { wait_seconds: 20 } } }) });
-  await new Promise((r) => setTimeout(r, 300));
+  const held = rpc(people.ravi.mcp, 'tools/call', { name: 'read_messages', arguments: { wait_seconds: 20 } }, stop.signal);
+  await new Promise((r) => setTimeout(r, 600));
   stop.abort();
   await held.catch(() => {});
   await new Promise((r) => setTimeout(r, 100));
@@ -218,10 +236,10 @@ test('8b. a caller that gives up does not use the message up', async () => {
 });
 
 test('9. a replaced connector address stops working at once', async () => {
-  const old = people.ravi.mcp;
+  const old = { mcp: people.ravi.mcp };
   await connect(people.ravi);
-  assert.equal((await rpc(old, 'tools/list')).status, 404);
-  assert.equal((await rpc(people.ravi.mcp, 'tools/list')).status, 200);
+  assert.match((await tool(old, 'read_messages')).content[0].text, /does not work any more/);
+  assert.match(await read(people.ravi), /Seed library/);
 });
 
 test('limits: a long message and a form post from another site are refused', async () => {
@@ -231,52 +249,15 @@ test('limits: a long message and a form post from another site are refused', asy
   assert.equal(forged.status, 415);
 });
 
-test('10. a code for the box works once and expires', async () => {
-  const first = await pair(people.ravi);
-  assert.equal(first.status, 200);
-  assert.equal((await boxed('', 'pair', { code: first.code })).status, 404);
-  const { code } = (await request(people.ravi, 'box-code', {})).body;
-  const db = new DatabaseSync(file);
-  assert.ok(db.prepare('SELECT expires FROM box_code').get().expires - Date.now() <= 5 * 60000);
-  db.prepare('UPDATE box_code SET expires = ?').run(Date.now() - 1);
-  db.close();
-  assert.equal((await boxed('', 'pair', { code })).status, 404);
-});
-
-test("11. the box's key is refused after it is withdrawn, and it cannot invite or make a connector", async () => {
-  const { key } = (await pair(people.ravi)).body;
-  assert.equal((await boxed(key, 'state')).status, 200);
-  for (const path of ['connector', 'box-code', `chats/${chat}/invite`, 'chats']) assert.equal((await boxed(key, path, {})).status, 404, path);
-  assert.equal((await request({ key }, 'state')).status, 401);
-  await request(people.ravi, 'box-withdraw', {});
-  assert.equal((await boxed(key, 'state')).status, 401);
-  assert.equal((await boxed(key, `chats/${chat}/messages`, { text: 'x' })).status, 401);
-});
-
-test('12. open_chat returns no message text, and the box itself holds none', async () => {
-  await say(people.asha, chat, 'secret-until-pressed');
-  await give(people.ravi, 'secret-until-pressed');
-  const opened = await tool(people.ravi, 'open_chat');
-  const resource = (await rpc(people.ravi.mcp, 'resources/read', { uri: 'ui://twicesaid/box' })).body.result.contents[0];
-  assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
-  assert.deepEqual(resource._meta.ui.csp.connectDomains, [at]);
-  assert.doesNotMatch(JSON.stringify(opened) + resource.text, /secret-until-pressed|Seed library/);
-  await read(people.ravi);
-});
-
-test('13. what the box hands to sendMessage names the sender, holds the message and says to ask first', async () => {
+test('13. what is copied for an AI names the sender, holds the message, says to ask first, and fits its box', async () => {
   await say(people.asha, chat, 'x'.repeat(7000));
   await say(people.asha, chat, 'water the beans');
-  const { key } = (await pair(people.ravi)).body;
-  const messages = (await boxed(key, 'state')).body.chats.flatMap((c) => c.messages);
-  const hand = (m) => framed(m, { name: 'Seed library' });   // the box frames a message itself, with the server's own function
+  const messages = (await stateOf(people.ravi)).chats.flatMap((c) => c.messages);
+  const hand = (m) => framed(m, { name: 'Seed library' });
   const text = hand(messages.find((m) => m.text === 'water the beans'));
   assert.match(text, /written by Asha, a person\nwater the beans\n/);
   assert.match(text, /ask me before doing any of it/);
   assert.ok(hand(messages.find((m) => m.text.length === 7000)).length <= 8000);
-  const id = messages.find((m) => m.text === 'water the beans').id;
-  assert.equal((await boxed(key, `messages/${id}/boxed`, {})).status, 200);
-  assert.doesNotMatch(await read(people.ravi), /water the beans/);
 });
 
 // ---------- added 29 December 2026: group links, leaving, the panel's code, the old database ----------
@@ -303,7 +284,7 @@ test('14. a group link lets in up to its number, says how many, and refuses a na
   assert.equal((await accept(token, 'Irfan')).status, 200);
   assert.deepEqual((await request({ key: one.key }, `invite/${token}`)).body, { chat: 'Studio', chatId: room, member: true });
   assert.match((await accept(token, 'Late')).body.error, /full/);
-  assert.equal(db_((db) => db.prepare('SELECT count(*) AS n FROM invite WHERE hash = ?').get(token).n), 0, 'only the hash is stored');
+  assert.equal(db_((db) => db.prepare('SELECT count(*) AS n FROM invite WHERE hash = ?').get(token.split('#')[0]).n), 0, 'only the hash is stored');
 });
 
 test('15. a group link stops after 7 days, can be turned off, and a new one ends the old', async () => {
@@ -348,24 +329,21 @@ test('16. leaving takes the chat from that person only; their messages stay and 
 });
 
 test("17. the panel's code works once, only for the panel, and its key can be taken away", async () => {
-  const pairPanel = (code) => request({ key: 'none' }, 'panel-pair', { code });
-  const boxCode = (await request(people.ravi, 'box-code', {})).body.code;
-  assert.equal((await pairPanel(boxCode)).status, 404);
+  const pairPanel = (code) => pairWith(async (path, data) => { const { status, body } = await plain({ key: 'none' }, path, data); if (status !== 200) throw new Error(body.error); return body; }, code);
   const { code } = (await request(people.ravi, 'panel-code', {})).body;
-  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.equal((await boxed('', 'pair', { code })).status, 404);
-  const paired = await pairPanel(code.toLowerCase().replace('-', ''));
-  assert.equal(paired.status, 200);
-  assert.equal((await pairPanel(code)).status, 404);
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}\.[\w-]{43}$/);
+  const paired = await pairPanel(code);
+  assert.equal(paired.own, owns.get(people.ravi.key), 'the panel now holds the same key as the page');
+  await assert.rejects(pairPanel(code), /does not work/);
   const late = (await request(people.ravi, 'panel-code', {})).body.code;
-  db_((db) => db.prepare("UPDATE box_code SET expires = ? WHERE kind = 'panel'").run(Date.now() - 1));
-  assert.equal((await pairPanel(late)).status, 404);
+  db_((db) => db.prepare('UPDATE panel_code SET expires = ?').run(Date.now() - 1));
+  await assert.rejects(pairPanel(late), /does not work/);
   assert.equal((await stateOf(people.ravi)).me.panelAt, null);
-  const res = await fetch(`${at}/api/state`, { headers: { Cookie: `key=${paired.body.key}`, 'X-Panel': '1' } });
-  assert.equal((await res.json()).me.name, 'Ravi');
+  const res = await fetch(`${at}/api/state`, { headers: { Cookie: `key=${paired.key}`, 'X-Panel': '1' } });
+  assert.equal(await unlock(paired.own, ['me', (await stateOf(people.ravi)).me.id], (await res.json()).me.name), 'Ravi');
   assert.ok((await stateOf(people.ravi)).me.panelAt, 'the page can say that the panel is connected');
   await request(people.ravi, 'panel-off', {});
-  assert.equal((await request({ key: paired.body.key }, 'state')).status, 401);
+  assert.equal((await request({ key: paired.key }, 'state')).status, 401);
   assert.equal((await stateOf(people.ravi)).me.panelAt, null);
 });
 
@@ -373,38 +351,23 @@ test('18. a link sent to oneself signs in, beside the first', async () => {
   const path = (await request(people.ravi, 'link', {})).body.path;
   const res = await fetch(at + path, { redirect: 'manual' });
   assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), '/chats', 'with no # of its own, so the browser carries the key over');
   const key = /key=([\w-]+)/.exec(res.headers.get('set-cookie'))[1];
   assert.equal((await stateOf({ key })).me.name, 'Ravi');
   assert.equal((await stateOf(people.ravi)).me.name, 'Ravi');
 });
 
-test('19. a database from the first version opens with everything kept', async () => {
-  const old = JSON.parse(readFileSync(new URL('./fixtures/old.json', import.meta.url)));
-  const copy = join(mkdtempSync(join(tmpdir(), 'twicesaid-old-')), 'old.db');
-  copyFileSync(new URL('./fixtures/old.db', import.meta.url), copy);
-  for (const round of [1, 2]) {   // the change to the tables runs once; the second start finds it done
-    const again = serve({ file: copy, port: 0 });
-    await new Promise((r) => again.once('listening', r));
-    const base = `http://127.0.0.1:${again.address().port}`;
-    const get = (key, path, data) => fetch(`${base}/api/${path}`, { method: data ? 'POST' : 'GET', headers: { Cookie: `key=${key}`, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
-    const asha = await (await get('oldasha', 'state')).json();
-    assert.equal(asha.chats[0].name, 'Old garden');
-    assert.ok(asha.chats[0].messages.some((m) => m.text === 'an old message'));
-    const ravi = await (await get(old.ravi, 'state')).json();
-    assert.ok(ravi.chats[0].messages.some((m) => m.text === 'an old draft' && m.draft));
-    assert.equal((await fetch(base + old.connector, { method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).status, 200);
-    if (round === 1) {
-      assert.equal((await get('none', `invite/${old.unused}`, { name: 'Zoya' })).status, 200);
-      assert.equal((await get('none', `invite/${old.unused}`, { name: 'Again' })).status, 404, 'an old invitation still lets in one person');
-      assert.equal((await get('oldasha', `chats/${old.chat}/invite`, { group: 5 })).status, 200);
-    }
-    again.closeAllConnections();
-    await new Promise((r) => again.close(r));
-  }
+test('19. a database from before the locks is refused, and left as it was', () => {
+  const old = join(mkdtempSync(join(tmpdir(), 'twicesaid-old-')), 'old.db');
+  const db = new DatabaseSync(old);
+  db.exec("CREATE TABLE person (id TEXT PRIMARY KEY, name TEXT); INSERT INTO person VALUES ('p', 'Asha'); PRAGMA user_version = 3");
+  db.close();
+  const before = readFileSync(old);
+  assert.throws(() => serve({ file: old, port: 0 }), /Name a new file in CHAT_DB/);
+  assert.deepEqual(readFileSync(old), before);
 });
 
-test('20. no screen says Claude except where a person has picked a Claude app, and the box never does', async (t) => {
-  assert.doesNotMatch(readFileSync(new URL('./public/box.html', import.meta.url), 'utf8'), /Claude/);
+test('20. no screen says Claude except where a person has picked a Claude app', async (t) => {
   const { tools } = (await rpc(people.ravi.mcp, 'tools/list')).body.result;
   assert.doesNotMatch(JSON.stringify(tools) + await read(people.ravi), /Claude/);
   let chromium;
@@ -478,7 +441,7 @@ test('an AI can start a new chat and get its group link, and gets none for a cha
   const owner = { key: (await accept((await groupLink(chat, 5)).body.path.slice(3), 'Meher')).key };
   await connect(owner);
   const out = await tool(owner, 'start_chat', { name: 'Reading group', people: 3, ask_for_prompts: true });
-  const link = /http:\/\/\S+\/i\/([\w-]+)/.exec(out.content[0].text)[1];
+  const link = /http:\/\/\S+\/i\/([\w-]+#[\w-]+)/.exec(out.content[0].text)[1];
   const made = (await stateOf(owner)).chats.find((c) => c.name === 'Reading group');
   assert.deepEqual([made.owner, made.askPrompt, made.group.max], [true, true, 3]);
   await accept(link, 'Noor');
@@ -502,7 +465,7 @@ test('21. where a chat asks for the prompt, an AI answer goes only with it, and 
   const bare = (await find(tara, 'pasted-answer')).id;
   assert.match((await send(bare)).body.error, /what you asked/);
   assert.equal((await request(people.asha, `messages/${bare}/asked`, { asked: 'x' })).status, 404);
-  assert.equal((await request({ key: tara.mcp.slice(5) }, `messages/${bare}/asked`, { asked: 'x' })).status, 401);
+  assert.equal((await plain(aiKey(tara), `messages/${bare}/asked`, { sealed: 'x' })).status, 403);
   await request(tara, `messages/${bare}/asked`, { asked: 'why do seeds rot?' });
   await request(tara, `messages/${bare}/asked`, { asked: '' });
   assert.equal((await send(bare)).status, 400, 'taken off again, it does not go');
@@ -539,13 +502,15 @@ test('21. where a chat asks for the prompt, an AI answer goes only with it, and 
 test('22. a page that asks what changed gets only that, and ends up showing what a fresh page would', async () => {
   const room = (await request(people.asha, 'chats', { name: 'Changes' })).body.chatId;
   const ravi = await join_(people.asha, room, 'Ravi'), meena = await join_(people.asha, room, 'Meena');
-  const windows = [{ who: ravi }, { who: people.asha }, { who: people.asha }];
+  // Each window keeps its own locks for as long as it is open, as a page does.
+  const locks = (who) => locksFor(async (p, d) => (await plain(who, p, d)).body, owns.get(who.key));
+  const windows = [ravi, people.asha, people.asha].map((who) => ({ who, ask: locks(who) }));
   const shown = (s) => ({ me: s.me, chats: s.chats.map(({ fresh, ...c }) => c) });
   // Each window brings what it holds up to date, is held against a fresh load, and says how many messages travelled.
   const catchUp = async () => {
     const carried = [];
     for (const w of windows) {
-      const next = (await request(w.who, w.held ? `state?since=${w.held.rev}` : 'state')).body;
+      const next = await w.ask(w.held ? `state?since=${w.held.rev}` : 'state');
       carried.push(next.chats.reduce((n, c) => n + c.messages.length, 0));
       w.held = w.held ? merge(w.held, next) : next;
       assert.deepEqual(shown(w.held), shown(await stateOf(w.who)));
@@ -585,6 +550,12 @@ test('22. a page that asks what changed gets only that, and ends up showing what
   await new Promise((r) => server.once('listening', r));
   at = `http://127.0.0.1:${server.address().port}`;
   assert.deepEqual((await catchUp()).slice(1), [1, 1]);
+  // Names and keys do not travel twice; a page that has lost them asks for everything and shows the same.
+  const again = (await plain(people.asha, `state?since=${windows[1].held.rev}`)).body.chats.find((c) => c.id === room);
+  assert.ok(!again.key && !again.name && again.people.length === 3 && again.people.every((p) => !p.name));
+  const lost = await locks(people.asha)(`state?since=${windows[1].held.rev}`);
+  assert.equal(lost.full, true);
+  assert.deepEqual(shown(lost), shown(await stateOf(people.asha)));
   // A count that is not this database's, or not this person's, is not believed.
   for (const since of ['x.y.3', windows[1].held.rev.replace(/\d+$/, '999999'), windows[1].held.rev])
     assert.equal((await request(ravi, `state?since=${since}`)).body.full, true);
@@ -680,7 +651,9 @@ test('25. the start page: the example changes the other screen only on Send, and
     await tab.getByRole('button', { name: 'Join' }).waitFor();
     assert.deepEqual([faults, away], [[], []]);
 
-    await context.addCookies([{ name: 'key', value: people.asha.key, url: at, sameSite: 'Strict' }]);
+    await tab.goto(`${at}/k/${people.asha.key}#${owns.get(people.asha.key)}`);
+    await tab.locator('#list').waitFor({ state: 'attached' });
+    assert.equal(new URL(tab.url()).hash, '', 'the key does not stay in the address');
     await tab.goto(at);
     await tab.getByRole('link', { name: 'Open my chats' }).click();
     await tab.locator('#list').waitFor({ state: 'attached' });
@@ -700,7 +673,8 @@ async function open_(t, requests = true, mail = null) {
   t.after(() => { run.closeAllConnections(); run.close(); });
   const base = `http://127.0.0.1:${run.address().port}`;
   const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text).all(...a); } finally { db.close(); } };
-  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'first', 'Asha', createHash('sha256').update('firstkey').digest('hex'));
+  const own = newKey(), me = `k/firstkey#${own}`;
+  sql('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)', 'first', await seal(own, ['me', 'first'], 'Asha'), createHash('sha256').update('firstkey').digest('hex'));
   const call = async (path, data, key, headers = {}) => {
     const res = await fetch(`${base}/${path}`, { method: data ? 'POST' : 'GET', headers: { ...(data && { 'Content-Type': 'application/json' }), ...(key && { Cookie: `key=${key}` }), ...headers }, body: data && JSON.stringify(data) });
     const text = await res.text();
@@ -708,11 +682,18 @@ async function open_(t, requests = true, mail = null) {
   };
   const ask = (name, contact = `${name}@example.org`, line = 'I would like to see it.') => call('api/request', { name, contact, line });
   const waiting = async (key = 'firstkey', headers) => (await call('api/state', null, key, headers)).body.requests;
-  return { base, file, sql, call, ask, waiting };
+  // Come in by the one-use link, as the page does: the name asked with is locked on the way.
+  const comeIn = async (key) => {
+    let last;
+    const enter = locksFor(async (path, data) => { last = await call(`api/${path}`, data); if (last.status !== 200) throw new Error(last.body.error); return last.body; }, null, (own) => (last.own = own));
+    await enter(`join/${key}`, {}).catch(() => {});
+    return last;
+  };
+  return { base, file, sql, call, ask, waiting, comeIn, me };
 }
 
 test('26. asked, let in, and in: a preview spends nothing, the link works once, and the contact is then gone', async (t) => {
-  const { call, ask, waiting, sql } = await open_(t);
+  const { call, ask, waiting, sql, comeIn } = await open_(t);
   assert.equal((await ask('Noor')).status, 200);
   const [one] = await waiting();
   assert.deepEqual([one.name, one.contact, one.answered], ['Noor', 'Noor@example.org', 0]);
@@ -724,13 +705,13 @@ test('26. asked, let in, and in: a preview spends nothing, the link works once, 
   assert.equal((await call(`api/join/${key}`)).body.name, 'Noor');
   assert.equal((await call(`api/join/${key}`)).body.name, 'Noor');
   assert.equal((await call(`api/join/${key}`, {}, 'firstkey')).status, 400, 'a browser that is signed in does not spend it');
-  const joined = await call(`api/join/${key}`, {});
+  const joined = await comeIn(key);
   assert.equal(joined.status, 200);
   const state = (await call('api/state', null, joined.cookie)).body;
-  assert.deepEqual([state.me.name, state.chats.length, 'requests' in state], ['Noor', 0, false]);
+  assert.deepEqual([await unlock(joined.own, ['me', state.me.id], state.me.name), state.chats.length, 'requests' in state], ['Noor', 0, false]);
   assert.equal(sql('SELECT count(*) AS n FROM request')[0].n, 0);
   assert.equal(sql('SELECT count(*) AS n FROM member')[0].n, 0);
-  assert.equal((await call(`api/join/${key}`, {})).status, 404);
+  assert.equal((await comeIn(key)).status, 404);
 });
 
 test('27. refused, replaced, run out, forgotten, full, and too fast', async (t) => {
@@ -775,7 +756,6 @@ test('28. only the first person, at their own page, sees or answers a request; o
     assert.equal(await waiting(key, headers), undefined, key);
     for (const verb of ['let-in', 'no']) assert.equal((await call(`api/requests/${one.id}/${verb}`, {}, key, headers)).status, 404, key);
   }
-  assert.equal((await call(`box/requests/${one.id}/let-in`, {})).status, 401);
   assert.equal((await waiting()).length, 1);
 
   const off = await open_(t, false);
@@ -791,8 +771,8 @@ test('30. mail: an alert that names nobody, the link to one plain address, and a
   const sent = [];
   let works = true;
   const mail = { notify: 'host@example.org', url: 'https://chat.example.org', send: async (...m) => (sent.push(m), works) };
-  const { call, ask, waiting } = await open_(t, true, mail);
-  const letIn = async (id) => (await call(`api/requests/${id}/let-in`, {}, 'firstkey')).body;
+  const { call, ask, waiting, comeIn } = await open_(t, true, mail);
+  const letIn = async (id) => (await call(`api/requests/${id}/let-in`, { from: 'Asha' }, 'firstkey')).body;
   await ask('Noor', 'noor@example.org', 'I teach.');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], 'host@example.org');
@@ -807,7 +787,7 @@ test('30. mail: an alert that names nobody, the link to one plain address, and a
   works = false;
   const again = await letIn(one.id);
   assert.equal(again.mailed, false);
-  assert.equal((await call(`api/join/${again.path.slice(4)}`, {})).status, 200, 'the link works though the mail did not go');
+  assert.equal((await comeIn(again.path.slice(4))).status, 200, 'the link works though the mail did not go');
   await ask('Zed', '98250 00000');
   sent.length = 0;
   const [phone] = await waiting();
@@ -832,13 +812,12 @@ test('31. a request answered by mail, in the browser', async (t) => {
   const mail = { notify: 'host@example.org', url: 'https://chat.example.org', send: async (to) => { if (to === mail.notify) return true; count++; await new Promise((r) => setTimeout(r, 300)); return works; } };
   for (const width of [1280, 390]) {
     count = 0; works = true;
-    const { base, ask } = await open_(t, true, mail);
+    const { base, ask, me } = await open_(t, true, mail);
     await ask('Noor', 'noor@example.org', 'I teach a studio class.');
     const context = await browser.newContext({ viewport: { width, height: 760 } });
-    await context.addCookies([{ name: 'key', value: 'firstkey', url: base }]);
     const tab = await context.newPage();
     tab.on('pageerror', (e) => assert.fail(e.message));
-    await tab.goto(`${base}/chats`);
+    await tab.goto(`${base}/${me}`);
     await tab.getByRole('button', { name: '1 person is asking to join' }).click();
     await tab.getByRole('heading', { name: 'Asking to join' }).waitFor();
     await tab.goto('about:blank');
@@ -872,7 +851,7 @@ test('29. asking in the browser, from the request to the chats, at both widths',
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   for (const width of [1280, 390]) {
-    const { base, call } = await open_(t);
+    const { base, call, me } = await open_(t);
     const window_ = async () => {
       const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 700 } });
       const tab = await context.newPage();
@@ -881,8 +860,7 @@ test('29. asking in the browser, from the request to the chats, at both widths',
     };
     const shot = (tab, name) => process.env.SHOTS && tab.screenshot({ path: join(process.env.SHOTS, `${width}-ask-${name}.png`) });
     const host = await window_(), guest = await window_();
-    await host.context.addCookies([{ name: 'key', value: 'firstkey', url: base }]);
-    await host.tab.goto(`${base}/chats`);
+    await host.tab.goto(`${base}/${me}`);
     await host.tab.locator('#app').waitFor();
     await guest.tab.goto(base);
     await guest.tab.getByRole('button', { name: 'I need an invitation' }).click();

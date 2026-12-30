@@ -1,0 +1,11 @@
+{
+  "name": "twicesaid",
+  "version": "0.3.0",
+  "description": "A group chat for people who each use their own AI. This is the connector for a person's own AI, which runs on their computer.",
+  "license": "MIT",
+  "type": "module",
+  "bin": "connector.mjs",
+  "files": ["connector.mjs", "client.mjs", "words.mjs"],
+  "engines": { "node": ">=20" },
+  "repository": "github:prayasabhinav/twicesaid"
+}

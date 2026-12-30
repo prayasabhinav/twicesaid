@@ -12,7 +12,7 @@ export type Offer = { chatId: string; url: string }
 export type Hold = { marks: { mark: string; from: string }[]; from: string }
 
 // An invitation that was opened and not yet accepted.
-export type Invited = { at: string; key: string; from: string; chat: string; askPrompt: boolean }
+export type Invited = { at: string; key: string; own: string; from: string; chat: string; askPrompt: boolean }
 
 declare module 'claude-code' {
   interface PluginState {

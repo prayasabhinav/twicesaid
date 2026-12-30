@@ -2,6 +2,8 @@
 
 Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation; if nobody has sent you one, you can ask for it there.
 
+**Whoever runs the server cannot read the chats they are not in, me included.** Messages are locked on your own device before they leave it. You still have to trust the page the server sends you. [How, why, and what the server still knows](#the-server-cannot-read-the-chats).
+
 The name is for how an answer travels: it is said by your AI to you, and then by you to the others.
 
 [![licence: MIT](images/badges/licence.svg)](LICENSE) [![Node 24](images/badges/node.svg)](Dockerfile) [![npm packages: none](images/badges/packages.svg)](#run-your-own-server) [![tests](https://img.shields.io/github/actions/workflow/status/prayasabhinav/twicesaid/test.yml?label=tests&labelColor=00087a)](.github/workflows/test.yml) [![works with any AI by copy and paste](images/badges/any-ai.svg)](#in-a-browser) [![Claude Code panel plugin](images/badges/claude-code.svg)](panel/README.md) [![Docker: Dockerfile](images/badges/docker.svg)](Dockerfile) [![tracking: none](images/badges/tracking.svg)](#who-sees-what)
@@ -13,6 +15,28 @@ The name is for how an answer travels: it is said by your AI to you, and then by
 A student can read an AI's answer and believe they can do the work before they are ready for it. I think guided AI chats are the best way to keep AI from short-circuiting learning: a teacher can read what the student sends, both the question and the answer, and say what to try next.
 
 Published studies support part of this. At a high school in Turkey, students who practised with an ordinary AI chat did 17% worse in a later exam without it than students who never had it ([Bastani and others, 2025](https://doi.org/10.1073/pnas.2422633122)). Across 19 studies, students gained far more from AI when a teacher supported them while they used it ([Gu and Yan, 2025](https://doi.org/10.1177/07356331251349620)). None of the studies tested a chat like this one, and no class has used Twicesaid yet. The rest, with one study that found no gain from hints, is in my note, [Guided AI chats](https://prayasabhinav.net/notes/guided-ai-chats).
+
+## The server cannot read the chats
+
+I run a server, and I do not want any access to what people write on it. If I only promised not to look, I could still read the messages, and so could anybody who broke in. So your phone or computer locks each message before sending it, and only the people in the chat can open it. Drafts, what you asked your AI, and the names of chats and of the people in them are locked in the same way.
+
+There are two kinds of key, each made at random on somebody's device:
+
+- **A chat's key** locks its messages and names. It travels in the invitation link, after the `#`, and a browser does not send that part of a link to the server. Anybody who gets the whole link while it still works can join the chat and read what is sent from then on.
+- **Your own key** locks your name, your drafts and your copies of the chats' keys. It is in your own link, after the `#`, and is kept in your browser. If you lose the link and have no browser where the chats still open, nobody can get them back, and that includes whoever runs the server.
+
+The cipher is AES-256-GCM. Browsers and Node have it built in. Claude Code gives a panel no such cipher, so the panel carries three unchanged files of [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) 2.5.0, a library that Cure53 audited at version 1.0.0 in 2024. All the locking is in one file, [`client.mjs`](client.mjs), and [`locks.test.mjs`](locks.test.mjs) searches the database, the log and the requests for words and keys it knows were used, and fails if it finds one. Nobody outside has examined how Twicesaid uses the cipher.
+
+### What the server still knows
+
+- It knows which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. It needs these to deliver the messages. Like any website, it can see the network address you come from.
+- It could hold back a message, delay it or drop it.
+- It sends you the chat page. Whoever runs it could change that page so that it copies what you type, and you are trusting them not to. The Claude Code panel comes from GitHub instead, so a change on the server does not change it.
+- If the server takes requests for an invitation, whoever runs it reads the name, the address or number and the line in each request, because they have to answer it.
+
+### What no longer works
+
+An AI on another company's computers, such as claude.ai or a phone app, can no longer connect to the server, because the server would have to read your messages to it. Copy and paste works with all of them, and [an AI on your own computer can connect](#by-mcp) through a small program that runs there. A database from version 0.2 or earlier, whose messages could be read, is refused.
 
 ## Install
 
@@ -68,10 +92,10 @@ Starting a chat and copying an invitation to it are done in the same panel.
 ## Who sees what
 
 - Everybody in the chat sees what you send.
-- Your Claude's answer is a draft that nobody else in the chat sees until you press *Send*. The draft, with what you asked, is already on the chat server by then.
+- Your Claude's answer is a draft that nobody else in the chat sees until you press *Send*. The draft, with what you asked, waits on the chat server until then, locked so that only you can open it.
 - A message from somebody else reaches your Claude only when you press *Send to Claude*.
 - The rest of your Claude Code session is never sent to the chat.
-- Whoever runs the server can read what is stored on it. Messages are not encrypted there.
+- Whoever runs the server cannot read any of it. [What it still knows](#what-the-server-still-knows) is listed above.
 - Where the server takes requests for an invitation, the name, the address or number and the line are kept until the request is refused, the link is used, the link runs out after 7 days, or 30 days pass without an answer. If the server mails the invitation, a copy with the name and address stays in the sender's mail.
 - There is no analytics. The panel and the page contact only the chat server. The server itself contacts Gmail if its owner has turned mail on, and nothing else.
 
@@ -96,7 +120,7 @@ The numbered steps, which the start page shows with a picture for each:
 5. Press *Paste my AI's answer*. Put in what you asked and what it answered, then press *Make it a draft*.
 6. Read the draft, which only you can see. Press *Send*, and the others get the question and the answer together.
 
-The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. There is nothing for them to connect: they press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. Under *Use my AI* it also has the line for Claude Code, and steps for connecting the Claude app and claude.ai, which need the server to have a public https address. More platforms will be added where they allow it.
+The server also serves a chat page, at `/chats`, so people without Claude Code can be in the same chat. There is nothing for them to connect: they press *Copy for my AI* on a message, paste it into whichever AI they use, and paste the answer back as a draft. That page cannot check that a pasted answer is word for word. Under *Use my AI* it also has the line for Claude Code, and the steps for connecting an AI by MCP.
 
 <img src="images/question-and-answer.gif" width="390" alt="A question arrives, is copied for an AI, the answer is pasted back as a draft, and the other person receives it.">
 
@@ -104,20 +128,19 @@ The server also serves a chat page, at `/chats`, so people without Claude Code c
 
 ## By MCP
 
-The server is also an MCP server. On the chat page, press *Use my AI*, then *By MCP*, and make your address. It is a secret, because it signs your AI in as you. In Claude Code, add it like this, with your own address at the end:
+Your AI can take part through [`connector.mjs`](connector.mjs), an MCP server that runs on your own computer and opens your messages there. It needs Node 20 or later, and git. On the chat page, press *Use my AI*, then *By MCP*, and make your address. It is a secret, because it holds your key and signs your AI in as you. In Claude Code, add it like this, with your own address in the quotation marks:
 
 ```
-claude mcp add --transport http --scope user twicesaid https://your.server/mcp/your-key
+claude mcp add --scope user twicesaid-mcp -- npx -y github:prayasabhinav/twicesaid "https://your.server/ai/your-address"
 ```
 
-Then say *Start a group chat on Twicesaid called "Seed library" and give me the link*, and send the link to the others.
+Then say *Start a group chat on Twicesaid called "Seed library" and give me the link*, and send the link to the others. The address lets an AI start a chat, read what you gave it and leave drafts. The server refuses it anything else, sending included.
 
 | Tool | What it does |
 |---|---|
 | `start_chat` | starts a new chat and gives you its group link. It cannot invite anybody to a chat that is already there, so a message cannot talk your AI into letting a stranger in |
 | `read_messages` | reads the messages you have given your AI, and no others |
 | `write_message` | leaves a draft, which goes nowhere until you press *Send* |
-| `open_chat` | shows your chat box inside Claude, where Claude can show it |
 
 People join in a browser, so that each of them agrees for themselves. So far it has been tried in Claude Code only.
 
@@ -131,9 +154,9 @@ cd twicesaid
 node server.mjs
 ```
 
-The first start prints your own link. Open it in a browser, give your name, start a chat, and make an invitation. To use the panel as well, type `/chat` in Claude Code and paste the same link. `node server.mjs new-link` makes a new one if you lose it, and the old one stops working.
+The first start prints your own link. Open it in a browser, give your name, start a chat, and make an invitation. Your browser makes your key at that moment, so the first link is not whole: keep the one that *More*, then *Send my link to myself* gives you. To use the panel as well, paste that one after `/chat` in Claude Code. If you are signed out everywhere, `node server.mjs new-link` signs you in again, but it cannot bring back a lost key.
 
-Started this way, the server can be reached only from your own computer, which is enough to try it. Before anybody else can join, it has to run on a machine with a public https address, with `CHAT_URL` set to that address so that the first link is right.
+Started this way, the server can be reached only from your own computer, which is enough to try it. Before anybody else can join, it has to run on a machine with a public https address, because a browser locks and opens messages only on an https page. Start it with `CHAT_URL` set to that address, so that the first link is right.
 
 With Docker:
 
@@ -150,7 +173,7 @@ In Docker the first link is printed in the log, so treat that log as private.
 |---|---|---|
 | `PORT` | the port to listen on | 8811 |
 | `HOST` | the address to listen on | 127.0.0.1, this computer only |
-| `CHAT_DB` | the database file | `twicesaid.db` |
+| `CHAT_DB` | the database file. One from version 0.2 or earlier is refused and left as it was, so give a new name | `twicesaid.db` |
 | `CHAT_URL` | the public address, for the first link | the local address |
 | `CHAT_REQUESTS` | set it to `1`, and the start page lets a visitor ask for an invitation, which the first person on the server answers or refuses | everything is by invitation |
 | `CHAT_NOTIFY_TO` | the address told when somebody asks for an invitation | no mail is sent |
@@ -163,17 +186,17 @@ Measured with `node load.mjs`, which makes up 40 people who send 200 messages be
 
 | What | Size |
 |---|---|
-| the page, loaded once | 121 KB, or 33 KB compressed |
+| the page, loaded once | 147 KB, or 40 KB compressed |
 | two fonts, loaded once | 27 KB |
-| the whole session, all 40 pages | 4.8 MB |
-| one page opened after the 200 messages | 14 KB |
+| the whole session, all 40 pages | 12.5 MB |
+| one page opened after the 200 messages | 126 KB |
 
-The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to roughly 1 MB an hour for each panel left open (worked out, not measured).
+The server does not compress by itself, but a web server in front of it can. The panel asks every two seconds whether anything is new, which in a group of 40 comes to 1.7 MB an hour for each panel left open. Locked words cannot be compressed, so a session weighs about two and a half times what it did before messages were locked.
 
 ## Tests
 
 ```
-node --test test.mjs public.test.mjs recovery.test.mjs
+node --test test.mjs locks.test.mjs public.test.mjs recovery.test.mjs
 ```
 
 Some of the tests draw the page in Chrome, and are skipped where Playwright is not installed. The panel's tests run with `claude plugin test panel`. `node images/make.mjs` draws the pictures of the page again from the running program (it needs Chrome, Playwright and ffmpeg). The pictures of the panel were drawn cell for cell from a Claude Code session on a practice server, with made-up people.
@@ -183,4 +206,4 @@ Some of the tests draw the page in Chrome, and are skipped where Playwright is n
 - [Gabarito](https://github.com/naipefoundry/gabarito) by the Gabarito Project Authors, SIL Open Font License 1.1 (`public/fonts/OFL-gabarito.txt`).
 - [Red Hat Mono](https://github.com/RedHatOfficial/RedHatFont) by the Red Hat Project Authors, SIL Open Font License 1.1 (`public/fonts/OFL-redhatmono.txt`).
 - [qrcode-generator](https://www.npmjs.com/package/qrcode-generator) by Kazuhiko Arase, MIT (`vendor/qrcode-LICENSE`). *QR Code* is a registered trademark of Denso Wave.
-- [MCP Apps SDK](https://github.com/modelcontextprotocol/ext-apps) by the Model Context Protocol contributors, Apache-2.0 and MIT (`vendor/ext-apps-LICENSE`), used by the chat box.
+- [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) 2.5.0 by Paul Miller, MIT (`panel/hooks/noble/LICENSE`), used by the panel.

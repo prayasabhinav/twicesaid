@@ -5,9 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { serve } from '../server.mjs';
+import { asha, at, chatId, joined, server } from './practice.mjs';
 
 const { chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
 const out = (name) => join(import.meta.dirname, name);
@@ -76,27 +74,15 @@ await tab.screenshot({ path: out('../panel/.claude-plugin/icon.png') });
 
 // ---------- the real screens ----------
 
-const file = join(mkdtempSync(join(tmpdir(), 'pictures-')), 'pictures.db');
-const server = serve({ file, port: 0 });
-await new Promise((r) => server.once('listening', r));
-const at = `http://127.0.0.1:${server.address().port}`;
-const db = new DatabaseSync(file);
-db.prepare('INSERT INTO person (id, name, page_hash) VALUES (?, ?, ?)').run('p1', 'Asha', createHash('sha256').update('asha').digest('hex'));
-db.close();
-const api = async (key, path, data) => {
-  const res = await fetch(`${at}/api/${path}`, { method: 'POST', headers: { Cookie: `key=${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  return { ...(await res.json()), key: /key=([\w-]+)/.exec(res.headers.get('set-cookie'))?.[1] };
-};
-const { chatId } = await api('asha', 'chats', { name: 'Seed library' });
-const join_ = async (name) => (await api('nobody', `invite/${(await api('asha', `chats/${chatId}/invite`, {})).path.slice(3)}`, { name })).key;
-const tanu = await join_('Tanu'), ravi = await join_('Ravi');
+const come = async (name) => joined((await asha.call(`chats/${chatId}/invite`, {})).path, name);
+const tanu = await come('Tanu'), ravi = await come('Ravi');
 
-const open = async (key, viewport, deviceScaleFactor) => {
+const open = async (who, viewport, deviceScaleFactor) => {
   const context = await browser.newContext({ viewport, deviceScaleFactor });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await context.addCookies([{ name: 'key', value: key, url: at }]);
+  await context.addCookies([{ name: 'key', value: who.key, url: at }]);
   // Somebody who has used it before: no offers and no pointers in these pictures.
-  await context.addInitScript(() => { localStorage.setItem('how-offered', 'true'); localStorage.setItem('tips', JSON.stringify({ draft: true, message: true, group: true })); });
+  await context.addInitScript((own) => { localStorage.setItem('own-key', JSON.stringify(own)); localStorage.setItem('how-offered', 'true'); localStorage.setItem('tips', JSON.stringify({ draft: true, message: true, group: true })); }, who.own);
   const tab = await context.newPage();
   await tab.goto(`${at}/chats`);
   await tab.locator('#list').waitFor({ state: 'attached' });
@@ -113,22 +99,22 @@ const frame = async (tab, seconds) => {
 };
 const press = (tab, name) => tab.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click();
 
-await api(tanu, `chats/${chatId}/messages`, { text: 'The beans from last year went soft. How should we keep seed dry this time?' });
+await tanu.call(`chats/${chatId}/messages`, { text: 'The beans from last year went soft. How should we keep seed dry this time?' });
 const phone = { width: 390, height: 600 };
-const asha = await open('asha', phone, 1);
-await asha.locator('#messages').getByText('went soft').waitFor();
-await frame(asha, 2.5);
-await press(asha, 'Copy for my AI');
-await frame(asha, 2);
-await press(asha, 'Paste my AI’s answer');
-await asha.locator('#turns .q').fill('How should we keep bean seed dry through the rains?');
-await asha.locator('#turns .a').fill('Dry it in shade until it snaps when bent. Store it in a lidded steel tin with a little wood ash, and look at it once a month.');
-await frame(asha, 3);
-await press(asha, 'Make it a draft');
-await asha.getByText('a draft only you can see').waitFor();
-await frame(asha, 3);
-await press(asha, 'Send');
-await asha.getByText('a draft only you can see').waitFor({ state: 'detached' });
+const hers = await open(asha, phone, 1);
+await hers.locator('#messages').getByText('went soft').waitFor();
+await frame(hers, 2.5);
+await press(hers, 'Copy for my AI');
+await frame(hers, 2);
+await press(hers, 'Paste my AI’s answer');
+await hers.locator('#turns .q').fill('How should we keep bean seed dry through the rains?');
+await hers.locator('#turns .a').fill('Dry it in shade until it snaps when bent. Store it in a lidded steel tin with a little wood ash, and look at it once a month.');
+await frame(hers, 3);
+await press(hers, 'Make it a draft');
+await hers.locator('#messages').getByText('a draft only you can see').waitFor();
+await frame(hers, 3);
+await press(hers, 'Send');
+await hers.locator('#messages').getByText('a draft only you can see').waitFor({ state: 'detached' });
 const tanuPage = await open(tanu, phone, 1);
 await tanuPage.locator('#messages').getByText('wood ash').waitFor();
 await frame(tanuPage, 4);
@@ -136,9 +122,9 @@ writeFileSync(join(frames, 'list.txt'), [...list, list.at(-2)].join('\n'));
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(frames, 'list.txt'),
   '-vf', 'split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none', '-fps_mode', 'vfr', '-loop', '0', out('question-and-answer.gif')]);
 
-await api(ravi, `chats/${chatId}/messages`, { text: 'I have two empty tins. I can bring them on Sunday.' });
-await api('asha', `chats/${chatId}/drafts`, { text: 'A list with four columns will do: seed, who has it, how much, and the month it was saved.', asked: 'What should our seed list hold?' });
-const desk = await open('asha', { width: 900, height: 900 }, 2);
+await ravi.call(`chats/${chatId}/messages`, { text: 'I have two empty tins. I can bring them on Sunday.' });
+await asha.call(`chats/${chatId}/drafts`, { text: 'A list with four columns will do: seed, who has it, how much, and the month it was saved.', asked: 'What should our seed list hold?' });
+const desk = await open(asha, { width: 900, height: 900 }, 2);
 await desk.locator('#messages').getByText('two empty tins').waitFor();
 await desk.waitForTimeout(500);
 await desk.screenshot({ path: out('screen-desk.png') });
@@ -146,7 +132,7 @@ const small = await open(tanu, { width: 390, height: 780 }, 2);
 await small.locator('#messages').getByText('two empty tins').waitFor();
 await small.waitForTimeout(500);
 await small.screenshot({ path: out('screen-phone.png') });
-const starter = await open('asha', { width: 390, height: 780 }, 2);
+const starter = await open(asha, { width: 390, height: 780 }, 2);
 await press(starter, 'Invite');
 await starter.getByRole('button', { name: 'Copy link' }).waitFor();
 await starter.waitForTimeout(400);

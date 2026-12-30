@@ -280,6 +280,10 @@ dialog .qr { width: 100%; }
 <div id="toast" role="status" hidden></div>
 <script>
 /*QR*/
+const { locksFor, isKey } = (() => {
+/*CLIENT*/
+return { locksFor, isKey };
+})();
 /*SHARED*/
 const $ = (id) => document.getElementById(id);
 // Everything that comes from a person is put on the page as text, never as markup.
@@ -296,7 +300,7 @@ const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringif
 let state = null, view = location.hash === '#asking' ? 'requests' : 'list', current = null, shown = '', toastTimer;
 // What this page has made and the server cannot show again.
 const single = {}, typed = {}, seen = new Set(), copied = new Set();
-let groupMax = 40, wantGroup = false, address = null, boxCode = null, panelCode = null, ownLink = null, leaving = false, deleting = null;
+let groupMax = 40, wantGroup = false, address = null, panelCode = null, ownLink = null, leaving = false, deleting = null;
 let which = { paste: 'paste', code: 'code' }[recall('which-ai') ?? 'paste'] ?? 'mcp';   // the way with nothing to set up
 
 function toast(text) {
@@ -305,13 +309,18 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ($('toast').hidden = true), 5000);
 }
-async function call(path, data) {
+async function ask(path, data) {
   const res = await fetch('/api/' + path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {})
     .catch(() => { throw new Error('The server cannot be reached.'); });
   const out = await res.json();
   if (!res.ok) throw Object.assign(new Error(out.error), { status: res.status });
   return out;
 }
+// This person's own key: from the end of their own link, where a browser does not send it to the server, or kept in this browser from before.
+// What is asked for goes through locksFor, so that the server is sent, and sends back, only what is locked.
+const brought = location.hash.slice(1);
+if (isKey(brought) && location.pathname === '/chats') { remember('own-key', brought); history.replaceState(null, '', '/chats'); }
+const call = locksFor(ask, isKey(recall('own-key')) ? recall('own-key') : null, (key) => remember('own-key', key));
 const attempt = (work) => work().catch((e) => toast(e.message));
 const act = (path, data = {}) => attempt(() => call(path, data).then(refresh));
 
@@ -442,6 +451,7 @@ function oneField(label, placeholder, press, onText, maxLength = 40) {
 }
 
 async function invitation(token) {
+  token += location.hash;   // the chat's key
   let invite;
   try { invite = await call('invite/' + token); }
   catch (e) {
@@ -467,15 +477,29 @@ async function invitation(token) {
     h('p', {}, 'Work together while each of you stays in your own AI.'),
     invite.askPrompt ? h('p', {}, 'In this chat, an answer from your AI is sent together with what you asked it.') : null,
     joining,
-    h('p', { className: 'small-print' }, 'The others here see what you write, and whoever runs this server can read what is stored.'),
+    h('p', { className: 'small-print' }, 'The others here see what you write. It is locked on your device, so whoever runs this server cannot read it. They can see who is in the chat and when each message was sent.'),
     h('p', { className: 'small-print' }, 'Your AI answers only to you. It sees no message here until you press a button on one, and nothing from it is sent until you press Send.'),
     h('p', { className: 'small-print' }, 'To say no, close this page. You can leave a chat at any time.'),
     how([1], { still: true }));
 }
 
+// Signed in, and without the key: another browser has it, or the person's own link.
+function lostKey() {
+  const afresh = () => front(h('h1', {}, 'Start again without your old chats?'),
+    h('p', {}, 'You leave every chat you were in, and your drafts are deleted. What you sent stays for the others. They can invite you again. This cannot be undone.'),
+    oneField('Your name', 'Your name', 'Leave them and start again', async (name) => { await call('afresh', { name }); await start(); }),
+    h('div', {}, button('Go back', lostKey, 'text')));
+  front(h('h1', {}, 'Your chats are locked here'),
+    h('p', {}, 'This browser does not hold the key that opens them. Your own link has it: open the whole link here, the one you sent to yourself.'),
+    h('p', {}, 'If you still have a browser where the chats open, press More there, then Send my link to myself.'),
+    h('p', { className: 'small-print' }, 'Whoever runs this server has no copy of the key and cannot get your chats back.'),
+    h('div', {}, button('I have lost the key', afresh, 'text')));
+}
+
 async function start() {
   try { await refresh(); }
   catch (e) {
+    if (e.status === 'locked') return lostKey();
     return front(h('h1', {}, e.status === 401 ? 'Open your link' : 'Something is wrong'),
       h('p', {}, e.status === 401 ? 'This browser does not know you. Open the invitation somebody sent you, or your own link.' : e.message),
       e.status === 401 && h('p', {}, h('a', { href: '/' }, 'What Twicesaid is, and where to start.')));
@@ -554,8 +578,8 @@ function sending(m, chat) {
   const forAI = button(copied.has(m.id) ? 'Copied. Paste it into your AI.' : 'Copy for my AI', () => copy(framed(m, chat), () => { answered('message'); copied.add(m.id); forAI.textContent = 'Copied. Paste it into your AI.'; }), connected ? 'small' : 'cross small');
   if (!connected) return [forAI];
   if (m.read) return ['Your AI has read this.', forAI];
-  if (m.given) return [state.me.waiting ? 'Your AI is waiting and will pick this up.' : 'Ready. Tell your AI to read your messages.', forAI];
-  return [button('Send to my AI', () => { answered('message'); act(`messages/${m.id}/give`); }, 'cross small'), forAI, m.boxed && 'Handed over from the chat box.'];
+  if (m.given) return ['Ready. Tell your AI to read your messages.', forAI];
+  return [button('Send to my AI', () => { answered('message'); act(`messages/${m.id}/give`); }, 'cross small'), forAI];
 }
 
 function askedDialog(m) {
@@ -590,7 +614,6 @@ function entry(m, chat) {
 
 function aiState() {
   const me = state.me;
-  if (me.waiting) return 'Your AI is waiting for a message.';
   if (me.panelAt && Date.now() - me.panelAt < 60000) return 'Your AI panel is connected.';
   if (me.askedAt) return `Your AI last asked at ${when(me.askedAt)}.`;
   if (me.panelAt) return `Your AI panel was last here at ${when(me.panelAt)}.`;
@@ -649,9 +672,9 @@ function render() {
 // Rebuilt only when what it shows has changed, so that a field being typed in is left alone.
 function renderPanel(chat) {
   const me = state.me;
-  const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, boxCode, panelCode, ownLink, single[current],
+  const now = JSON.stringify([view, current, which, wantGroup, leaving, deleting, address, panelCode, ownLink, single[current],
     view === 'share' && chat.group, view === 'details' && [chat.members, chat.stopped, chat.name, chat.askPrompt],
-    view === 'connect' && [me.hasConnector, me.hasBox, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
+    view === 'connect' && [me.hasConnector, me.hasPanelKey, me.askedAt, aiState(), state.mod], view === 'start' && state.chats.length,
     view === 'requests' && [state.requests, letIn]]);
   if (now === shown) return;
   shown = now;
@@ -780,7 +803,7 @@ function shareView(chat) {
 function sendToMyself() {
   attempt(async () => {
     ownLink ??= location.origin + (await call('link', {})).path;
-    dialog(h('p', {}, 'Send this to yourself. It brings you back on any phone or computer. Anyone who has it can act as you.'),
+    dialog(h('p', {}, 'Send this to yourself. It brings you back on any phone or computer, and it holds the only key to your chats, so nobody can replace it if you lose it. Anyone who has it can read your chats and act as you.'),
       ...shareLink(ownLink, 'My own link to the chat. Keep it to myself.').slice(0, 2));
   });
 }
@@ -829,12 +852,6 @@ function connectView() {
   const me = state.me;
   const choose = (id, label) => h('button', { type: 'button', ariaPressed: String(which === id), onclick: () => { which = id; remember('which-ai', id); render(); needLine(); } }, label);
   const steps = (...items) => h('ol', { className: 'steps' }, items.filter(Boolean).map((item) => h('li', {}, item)));
-  const makeAddress = () => [
-    address ? [h('p', {}, 'This address is a secret, and it is shown only now.'), copyable(address, 'Copy address')]
-      : [h('p', {}, me.hasConnector ? 'You have an address already, and it cannot be shown again. A new one stops the old at once.' : 'Make the address that is yours alone.'),
-        button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = location.origin + (await call('connector', {})).path; await refresh(); }), 'cross')],
-  ];
-
   const paste = () => [
     h('p', {}, 'There is nothing to set up. Keep this page and your AI open side by side.'),
     steps('On a message from somebody, press Copy for my AI and paste it into your AI.', 'Press Paste my AI’s answer under the message field. Put in what you asked and what it answered.', 'Read the draft, then press Send or Discard.'),
@@ -850,28 +867,23 @@ function connectView() {
     state.mod ? panelSteps() : [h('p', {}, 'The panel is not published yet. Use the MCP way instead.'), fold('I have the panel already', false, panelSteps())],
     me.hasPanelKey ? h('div', {}, button('Disconnect the panel', () => act('panel-off'), 'small')) : null,
   ];
-  const app = () => [
-    location.protocol === 'https:' ? null : h('p', { className: 'error' }, 'This page has no https. The Claude app and claude.ai can reach it only when it is on the public internet with https.'),
-    steps(['Open Customize, then Connectors: ', h('a', { href: 'https://claude.ai/customize/connectors', target: '_blank', rel: 'noreferrer' }, 'claude.ai/customize/connectors')],
-      'Select Add, then Add custom connector.', `Paste your address as the server URL, name it Twicesaid if it asks, and select Continue.`,
-      'If it asks how to sign in, choose No sign-in. Select Add, then Connect if that button shows.', `In a chat with Claude, select +, then Connectors, and check that Twicesaid is on.`),
-    h('p', { className: 'small-print' }, 'Use your own Free, Pro or Max account. On a Team or Enterprise plan an Owner adds connectors for everybody, who would all be using your address.'),
-    fold('The chat box inside Claude', false,
-      h('p', {}, 'Where Claude can show it, say “Open my chat box”. It asks once for a code. Type the code into the box, not into the chat with Claude.'),
-      boxCode ? [h('div', { className: 'code' }, boxCode), h('p', { className: 'small-print' }, 'It works once, for five minutes.')] : null,
-      h('div', { className: 'row' }, button('Show a code for the box', () => attempt(async () => { boxCode = (await call('box-code', {})).code; render(); }), 'small'),
-        me.hasBox ? button('Close the box’s key', () => attempt(async () => { await call('box-withdraw', {}); boxCode = null; await refresh(); }), 'small') : null)),
-  ];
+  // An AI on somebody else's computers would have to be handed readable text by this server, which has none.
+  const run = `npx -y github:${state.mod}`;
   const mcp = () => [
-    h('p', {}, 'Your AI can then start a group chat for you, read the messages you give it, and write drafts. It sends nothing.'),
+    h('p', {}, 'A small program on your own computer opens your messages for your AI. Your AI can then start a group chat for you, read the messages you give it, and write drafts. It sends nothing.'),
     steps(
-      makeAddress(),
-      [h('p', {}, 'Add the address to the app you use.'),
-        fold('Claude Code', false, address ? [h('p', {}, 'Run this in a terminal. It has your secret address in it.'), copyable(`claude mcp add --transport http --scope user twicesaid ${address}`, 'Copy command')] : h('p', {}, 'The command to run appears here once the address is made.')),
-        fold('Claude app or claude.ai', false, app()),
-        fold('Another app', false, h('p', {}, 'Paste the address where the app asks for a connector or an MCP server, with no sign-in. No other app has been tried yet.'))],
+      [address ? [h('p', {}, 'Your address is made. It is a secret with your key in it, and it is shown only now. The steps below have it in them already.')]
+        : [h('p', {}, me.hasConnector ? 'You have an address already, and it cannot be shown again. A new one stops the old at once.' : 'Make the address that is yours alone.'),
+          button(me.hasConnector ? 'Replace my address' : 'Make my address', () => attempt(async () => { address = location.origin + (await call('connector', {})).path; await refresh(); }), 'cross')]],
+      address ? [h('p', {}, 'Add it to the app you use, on a computer that has Node and git.'),
+        fold('Claude Code', false, h('p', {}, 'Run this in a terminal.'), copyable(`claude mcp add --scope user twicesaid-mcp -- ${run} "${address}"`, 'Copy command')),
+        fold('The Claude app on a computer', false, h('p', {}, 'Open Settings, then Developer, then Edit Config. Put this in the file, save it, and start the app again. If the file has other servers in it, add only the part named twicesaid-mcp.'),
+          copyable(JSON.stringify({ mcpServers: { 'twicesaid-mcp': { command: 'npx', args: ['-y', `github:${state.mod}`, address] } } }, null, 2)), h('p', { className: 'small-print' }, 'This has not been tried yet.')),
+        fold('Another app', false, h('p', {}, 'It has to be an app that can run an MCP server on your own computer. Give it this command. No other app has been tried yet.'), copyable(`${run} "${address}"`, 'Copy command'))]
+        : h('p', {}, 'Add it to the app you use. The lines to paste appear here once the address is made.'),
       [h('p', {}, 'Say this to your AI, with your own name for the chat. It gives you a link to send to the others.'), copyable(START)],
       [h('p', {}, 'When messages come, say this.'), copyable(SAY)]),
+    h('p', { className: 'small-print' }, 'claude.ai and the phone apps cannot run a program on your computer, so they cannot connect this way. Copy and paste works in all of them. What you give to your AI is read by the company that runs it.'),
   ];
   const ways = { paste, code, mcp };
   return [
@@ -879,7 +891,7 @@ function connectView() {
     h('h1', {}, 'Use your own AI in the chat'),
     h('div', { className: 'choices' }, choose('paste', 'Any AI, by copy and paste'), choose('code', 'Claude Code, with a panel beside it'), choose('mcp', 'By MCP, so that your AI can start a group chat')),
     ways[which]?.(),
-    which && which !== 'paste' ? h('p', { className: 'small-print' }, 'This page cannot call your AI. It sees a message when it reads or is waiting, and it waits for less than a minute at a time.') : null,
+    which && which !== 'paste' ? h('p', { className: 'small-print' }, 'This page cannot call your AI. It sees a message when you tell it to read, or while it is waiting for one, which is less than a minute at a time.') : null,
   ];
 }
 
@@ -957,7 +969,7 @@ async function askedIn(key) {
   };
   front(h('h1', {}, `Come in, ${found.name}`), h('p', {}, 'You asked for an invitation, and here it is. The link works once.'),
     button('Join', () => comeIn().catch((e) => (error.textContent = e.message)), 'go'), error,
-    h('p', { className: 'small-print' }, 'Whoever runs this server can read what is stored on it.'));
+    h('p', { className: 'small-print' }, 'What you write here is locked on your device, so whoever runs this server cannot read it. They can see who is in a chat and when each message was sent.'));
 }
 
 const token = /^\/i\/([\w-]+)$/.exec(location.pathname)?.[1], asked = /^\/in\/([\w-]+)$/.exec(location.pathname)?.[1];

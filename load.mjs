@@ -1,24 +1,29 @@
 // node load.mjs
-// A made-up group of 40. What one refresh weighs, gzip level 4 as nginx sends it, as the chat grows.
-import { gzipSync } from 'node:zlib'; import { createHash } from 'node:crypto'; import { DatabaseSync } from 'node:sqlite'; import { mkdtempSync, readFileSync } from 'node:fs';
-const { serve } = await import('./server.mjs');
-const file = mkdtempSync('/tmp/load-') + '/a.db'; const s = serve({ file, port: 0 }); await new Promise(r => s.once('listening', r));
-const db = new DatabaseSync(file), words = readFileSync(new URL('./README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-const H = (x) => createHash('sha256').update(x).digest('hex');
-for (let i = 0; i < 40; i++) { db.prepare('INSERT INTO person (id,name,page_hash) VALUES (?,?,?)').run('p' + i, 'Person ' + i, H('k' + i)); db.prepare("INSERT INTO member (chat_id,person_id) VALUES ('c',?)").run('p' + i); }
-db.exec("INSERT INTO chat (id,name,owner_id) VALUES ('c','Group','p0')");
-const r0 = await fetch(`http://127.0.0.1:${s.address().port}/k/k1`, { redirect: 'manual' }); const cookie = r0.headers.get('set-cookie').split(';')[0];
-// Every message makes each of the 40 pages ask again, once. A server that gives a `rev` is asked only for what changed since.
-const get = async (since) => (await fetch(`http://127.0.0.1:${s.address().port}/api/state${since ? '?since=' + since : ''}`, { headers: { cookie } })).text();
+// A made-up group of 40, who send 200 messages. What it weighs, gzip level 4 as nginx sends it.
+import { gzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { asha, at, chatId, joined } from './images/practice.mjs';
+
+const words = readFileSync(new URL('./README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const { path } = await asha.call(`chats/${chatId}/invite`, { group: 39 });
+const people = [asha];
+for (let i = 1; i < 40; i++) people.push(await joined(path, `Person ${i}`));
+// Every message makes each of the 40 pages ask again, once, for what changed since.
+const get = async (since) => (await fetch(`${at}/api/state${since ? `?since=${since}` : ''}`, { headers: { Cookie: `key=${people[1].key}` } })).text();
+const sent = (text) => gzipSync(text, { level: 4 }).length;
 let total = 0, rev = JSON.parse(await get()).rev;
 for (let n = 1; n <= 200; n++) {
-  const at = (n * 997) % (words.length - 900), text = words.slice(at, at + (n % 3 ? 160 : 900));   // two short messages to every long AI answer
-  db.prepare("INSERT INTO message (id,chat_id,sender_id,by_claude,text,at,sent) VALUES (?,'c',?,?,?,?,1)").run('m' + n, 'p' + (n % 40), n % 3 ? 0 : 1, text, Date.now());
-  for (let i = 0; i < 40; i++) if (i !== n % 40) db.prepare('INSERT INTO delivery (message_id,person_id) VALUES (?,?)').run('m' + n, 'p' + i);
-  const t = await get(rev), sent = gzipSync(t, { level: 4 }).length;
-  total += sent * 40; rev = JSON.parse(t).rev;
-  if (n % 50 === 0) console.log(n, 'messages: one refresh', Math.round(t.length / 1024 * 10) / 10, 'KB plain,', Math.round(sent / 1024 * 10) / 10, 'KB sent');
+  const from = (n * 997) % (words.length - 900), who = people[n % 40];
+  if (n % 3) await who.call(`chats/${chatId}/messages`, { text: words.slice(from, from + 160) });   // two short messages to every long AI answer
+  else await who.call(`messages/${(await who.call(`chats/${chatId}/drafts`, { text: words.slice(from, from + 900) })).id}/send`, {});
+  const news = await get(rev);
+  total += sent(news) * 40;
+  rev = JSON.parse(news).rev;
 }
-const whole = gzipSync(await get(), { level: 4 }).length;
-console.log('one page opened at the end:', Math.round(whole / 1024), 'KB sent');
-console.log('whole session, 40 people, 200 messages:', Math.round(total / 1048576 * 10) / 10, 'MB'); process.exit();
+console.log('one page opened at the end:', Math.round(sent(await get()) / 1024), 'KB');
+console.log('whole session, 40 people, 200 messages:', (total / 1048576).toFixed(1), 'MB');
+const page = await (await fetch(`${at}/chats`, { headers: { Cookie: `key=${asha.key}` } })).text();
+console.log('the page:', Math.round(Buffer.byteLength(page) / 1024), 'KB, compressed', Math.round(sent(page) / 1024), 'KB');
+const idle = sent(await get(rev));
+console.log('an open panel with nothing new, asking every 2 seconds:', (idle * 1800 / 1048576).toFixed(1), 'MB an hour');
+process.exit();
