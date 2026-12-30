@@ -54,7 +54,7 @@ async function main(typed) {
   if (!found) { console.error(`${at} cannot be reached.`); return 2; }
   for (const f of found) console.log(`${f.same ? 'The same  ' : 'DIFFERENT '} ${f.name}, asked for as ${f.as}${f.same ? '' : f.line ? `, from line ${f.line}` : ', in the rule sent with it'}`);
   const isSame = found.every((f) => f.same);
-  console.log(`\nThe number of the chat page's code: ${found[0].print}\n`);
+  console.log(`\nThe number of the chat page's code: ${found[0].print}\nThe number of the start page's code: ${found[4].print}\n`);
   console.log(isSame ? `${at} sent this computer exactly the pages that are in this copy of the public files.\nIt does not show what the server sends to somebody else, or at another time, or that the public files are free of faults.`
     : `${at} does not send the pages that are in this copy of the public files. It may be running an older or a newer version. If not, somebody has changed its pages, and they should not be trusted.`);
   return isSame ? 0 : 1;

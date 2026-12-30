@@ -7,7 +7,8 @@
 //   public/index.html, public/home.html, client.mjs, words.mjs, vendor/        the files, as anybody can read them on GitHub
 //         |
 //         v
-//   pages()       puts them together: read() takes each file, example() takes the worked example out of the start page
+//   pages()       puts them together: read() takes each file, example() takes the worked example out of the start page,
+//         |     and seeing() takes what lets a person see through a page out of the chat page
 //         |
 //         v
 //   { page, home }   the same letters every time. Only __ORIGIN__ is left open, for the address of the server
@@ -29,9 +30,11 @@ export function pages({ panel = 'prayasabhinav/twicesaid', requests = false } = 
   const example = (from, to) => homeFile.split(from + '\n')[1].split(to)[0];
   const page = read('./public/index.html').replace('/*QR*/', () => qr).replace('/*CLIENT*/', () => client).replace('/*SHARED*/', () => [forAI, framed, merge].join('\n'))
     .replace('/*EXAMPLE*/', () => example('/*EXAMPLE*/', '/*END*/')).replace('<!--EXAMPLE-->', () => example('<!--EXAMPLE-->', '<!--END-->')).replace('//EXAMPLE', () => example('//EXAMPLE', '//END'));
+  // Seeing through is written once, in the chat page, between marks. Given the mark that begins such a part and the one that ends it, gives back all of them, for the start page.
+  const seeing = (from, to) => page.split(`${from}\n`).slice(1).map((s) => s.split(to)[0]).join('');
   // The start page draws the same scenes as the chats, taken from their page.
   const drawing = /<template id="picture">[\s\S]*?<\/template>/.exec(page)[0];
-  const home = homeFile.replace('<!--PICTURE-->', () => drawing)
+  const home = homeFile.replace('<!--PICTURE-->', () => drawing).replace('/*SEE*/\n', () => seeing('/*SEE*/', '/*ENDSEE*/')).replace('//SEE\n', () => seeing('//SEE', '//ENDSEE'))
     .replace('/*PIC*/', () => page.split('\n').filter((line) => line.startsWith('.pic')).join('\n')).replaceAll('__PANEL__', () => panel);
   return { page, home: requests ? home : home.replace(/ *<!--ask-->[\s\S]*?<!--\/ask-->\n/g, '') };
 }

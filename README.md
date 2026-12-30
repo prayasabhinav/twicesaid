@@ -44,7 +44,7 @@ The cipher is AES-256-GCM, and the signatures are Ed25519 ([RFC 8032](https://ww
 
 ### Look for yourself
 
-Press *See through this page* at the foot of your chats. The small parts of the page then get a dashed edge: a name, a time, the words of a message, the mark that an AI wrote it, the chats at the side, the box you write in. Press one, and it turns translucent: you still read it, and the locked letters it came as show faintly behind. A window opens beneath it with a switch for each layer. You can see the locked text the server has, look at each piece of that text, or try the lock with a wrong key and with one letter changed. The rest of the page stays as it was.
+Press *See through this page* at the foot of your chats. The start page has it too, where it locks the words of the example in your own browser, so you can try it without joining a chat. The small parts of the page then get a dashed edge: a name, a time, the words of a message, the mark that an AI wrote it, the chats at the side, the box you write in. Press one, and it turns translucent: you still read it, and the locked letters it came as show faintly behind. A window opens beneath it with a switch for each layer. You can see the locked text the server has, look at each piece of that text, or try the lock with a wrong key and with one letter changed. The rest of the page stays as it was.
 
 Three layers can be open at once. When you open a fourth, the one you opened first closes. The page you see before you join a chat has the same switches, and so does the Claude Code panel.
 

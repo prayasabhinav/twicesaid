@@ -4,4 +4,4 @@
 // SCHEMATIC
 //
 //   public files -> page.mjs -> SHA-256 -> this number        a server's page -> the panel -> SHA-256 -> the same number, or not
-export const PAGE_NUMBER = 'acf8736afd6b76d46b9c8ae313c805760c49d4cd9a0a05eb2cd828d428a82dbe';
+export const PAGE_NUMBER = '34bdb94fd0a4d2bc4926fd7e32d5420359e0ed58d9674e2f5c715ae59d243dad';

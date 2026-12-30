@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
+<meta name="server" content="__ORIGIN__">
 <title>Twicesaid</title>
 <meta name="description" content="Guided conversations with AI participants, where each person brings their own AI.">
 <meta property="og:type" content="website">
@@ -97,6 +98,12 @@ nav a.btn { min-height: 36px; }
 @keyframes arrives { from { opacity: 0; translate: 0 14px; } }
 /*END*/
 
+/*SEE*/
+button.text { border: 0; background: none; color: var(--navy); text-decoration: underline; text-underline-offset: 3px; }
+.glass .part { font: 600 12px/1.3 var(--ui); color: var(--soft); margin: 2px 0; }
+#see { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 2px var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
+#see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
+
 /* below the opening */
 section.below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 28px 64px; padding: 72px var(--pad); align-items: start; scroll-margin-top: 8px; }
 .why { display: grid; gap: 16px; }
@@ -176,7 +183,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
     <h1>Talk together, each with your own AI.</h1>
     <p>Twicesaid is for guided conversations with AI participants. It is a group chat where everybody uses their own AI. You ask yours about a message, read its answer, and decide whether to send it to the others.</p>
     <p class="said">It is called Twicesaid because an answer is said twice, by your AI to you and then by you to the others.</p>
-    <p class="locked">Whoever runs the server cannot read your chats. <a href="#private">How, and why</a></p>
+    <p class="locked" id="promise"><span>Whoever runs the server cannot read your chats.</span> <a href="#private">How, and why</a></p>
     <div class="row"><a class="btn go" href="#start">Start</a><a href="https://github.com/prayasabhinav/twicesaid" rel="noreferrer">The code is open, under the MIT licence</a></div>
   </div>
   <!--EXAMPLE-->
@@ -328,7 +335,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
     <h3>What the server still knows</h3>
     <p>It has to deliver the messages, so it knows which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. Like any website, it can see the network address you come from. If you ask for an invitation here, I read what you write in that form, because I have to answer it.</p>
     <p>The server also sends you the chat page. Whoever runs it could change that page so that it copies what you type, or your keys, and the page itself could not tell you. The code of the page is public, on a site called GitHub, where anybody can read it. A small program there compares the page the server sends with that public code, letter by letter. Another program runs the chat page on your own computer, so that the server never sends you one. Both are started by typing a line, which is written out there. <a href="https://github.com/prayasabhinav/twicesaid#check-the-page-itself" rel="noreferrer">How to use them</a></p>
-    <p>You can also press <i>See through this page</i>, at the bottom of the chat page, and then press any small part of it to see what the server holds for that part.</p>
+    <p>You can also press <i>See through this page</i>, at the bottom of the chat page or of this one, and then press any part with a dashed edge. It turns translucent, and you see what the server holds for that part.</p>
     <p>The lock is AES-256-GCM and the signature is Ed25519, two published standards that browsers have built in. Nobody outside has examined how Twicesaid uses them. <a href="https://github.com/prayasabhinav/twicesaid#the-server-cannot-read-the-chats" rel="noreferrer">How it works, with the code</a></p>
   </div>
 </section>
@@ -351,9 +358,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
   <span><a href="https://github.com/prayasabhinav/twicesaid" rel="noreferrer">Twicesaid on GitHub</a>, open source under the MIT licence.</span>
   <span>Made by <a href="https://prayasabhinav.net" rel="noreferrer">Prayas Abhinav</a>.</span>
 </footer>
+<div id="see"></div>
 <!--PICTURE-->
 <script>
-const $ = (id) => document.getElementById(id);
+//SEE
 
 // ---------- the example ----------
 
@@ -446,6 +454,71 @@ for (const [n, says] of [['1', 'A link to one chat goes to three people, each wi
   for (const g of pic.querySelectorAll('g[data-s]')) g.classList.toggle('off', !g.dataset.s.includes(n));
   $('scene-' + n).append(pic);
 }
+
+// ---------- seeing through this page ----------
+
+ITSELF.push(['asks', 'What it asks the server', 'For its lettering and pictures, and whether this browser is already signed in, so that it can show the way to your chats. Nothing you do in the example is sent.']);
+// The people in the example are made up, and the server has nothing of theirs. So when somebody looks, this page makes keys for them and locks their words here, with the code the chats use.
+const WRITERS = ['Ravi', 'Tanu', 'Asha', 'Tanu', 'Asha'], sample = { note: 'Locking the example.', messages: null };
+const note = h('p', {});   // stands under the example while somebody looks
+// Locks every name and message of the example, tries each lock, and then draws the page again.
+async function lockExample() {
+  const key = newKey(), own = newKey(), chat = newKey().slice(0, 12), people = {}, names = {};
+  for (const name of new Set(WRITERS)) {
+    people[name] = await newSelf(newKey(), name);
+    names[name] = await sealSigned(key, people[name].seed, ['name', chat, people[name].id], name);
+  }
+  // Given a message and the words in it, gives it back with its lock and what came of trying it. A draft is locked with its writer's own key and not signed.
+  const locked = async (m, said, writer) => {
+    const sealed = m.draft ? await seal(own, ['draft', chat, m.id], said) : await sealSigned(key, people[writer].seed, about(chat, m), said);
+    return { m, sealed, found: await tryLock(m.draft ? own : key, chat, m, sealed), name: names[writer] };
+  };
+  sample.messages = await Promise.all([...document.querySelectorAll('#yours .msg')].map(async (el, i) => {
+    const asked = el.querySelector('.asked')?.textContent, text = el.querySelector(asked ? '.card > :last-child' : ':scope > p:not(.who)').textContent;
+    const m = { id: newKey().slice(0, 12), sender: people[WRITERS[i]].id, byAI: !!asked, at: Date.now() }, said = asked ? { text, turns: [{ asked, answer: text }] } : { text };
+    return { sent: await locked(m, said, WRITERS[i]), draft: await locked({ ...m, draft: true }, said, WRITERS[i]) };
+  }));
+}
+// Given layers from a chat, gives them back for the example, where no server knows anything: the first says that it speaks of a chat.
+const asInAChat = ([[layer, name, says], ...rest]) => [[layer, name, `In a chat: ${says[0].toLowerCase()}${says.slice(1)}`], ...rest];
+// Makes the parts of one message of the example into switches, and puts the windows that are open beneath it.
+function seeExample(el, i, side) {
+  const { m, sealed, found, name } = sample.messages[i][el.classList.contains('draft') ? 'draft' : 'sent'], layers = beneath(m, sealed, found);
+  // Given what to look for, a word for that part and its layers, makes every such part a switch for one window.
+  const part = (where, word, of) => [...el.querySelectorAll(where)].map((it) => thin(`${side} ${i} ${word}`, it, of))[0];
+  el.append(...[
+    part('.who b', 'name', () => asInAChat(beneathName(name, m.sender))),
+    part('.label', 'mark', () => layers.mark),
+    part(':scope > p:not(.who), .asked, .card > :last-child', 'words', () => [...asInAChat(layers.words), lockingCode(m.draft)]),
+  ].filter(Boolean));
+}
+// Draws what belongs to seeing through, from the beginning each time. The rest of the page is never touched.
+function render() {
+  for (const el of document.querySelectorAll('.glass, .eye')) el.remove();
+  for (const el of document.querySelectorAll('.thin')) {
+    el.classList.remove('thin');
+    for (const name of ['role', 'tabindex', 'aria-expanded', 'data-see', 'data-under']) el.removeAttribute(name);
+    el.onclick = el.onkeydown = null;
+  }
+  $('see').replaceChildren(...seeLine());
+  note.remove();
+  if (!seeing) return;
+  if (!sample.messages && !sample.begun) {
+    sample.begun = true;
+    lockExample().then(() => (sample.note = 'Nothing here is on the server. This page has just made keys for these made-up people and locked their words, with the code the chats use. Press one to see what a server would have.'),
+      () => (sample.note = 'This browser is too old to lock the example.')).then(render);
+  }
+  note.textContent = sample.note;
+  $('example').append(note);
+  if (sample.messages) for (const side of ['yours', 'theirs']) $(side).querySelectorAll('.msg').forEach((el, i) => seeExample(el, i, side));
+  const promise = $('promise');
+  promise.append(...[thin('promise', promise.firstElementChild, () => [['sees', 'What the server does see', 'Which accounts are in which chat, when each message was sent, roughly how long it is, whether it came from a person or an AI, and what has been read. It also sees the network address you come from.'], lockingCode(false)])].filter(Boolean));
+  $('way-invited').append(...eye('link', 'What opening your link sends', () => [['sent', 'What the server is sent', 'The part of the link before the #. It says which invitation this is.'], ['kept', 'What stays here', 'The part after the #. It is the key to the chat, and a browser does not send it.']]));
+  if ($('ask')) $('ask').append(...eye('ask', 'What the server can read here', () => [['ask', 'What the server can read here', 'Everything. You have no key yet, so what you write in this form is not locked.']]));
+}
+render();
+// The example's own buttons turn a draft into a sent message and back, so what lies under it changes.
+$('example').addEventListener('click', (e) => { if (seeing && e.target.closest('#give, #send, #again')) render(); });
 
 // ---------- somebody who is signed in ----------
 

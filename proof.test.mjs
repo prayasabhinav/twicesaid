@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -97,4 +97,11 @@ test('the page on one’s own computer answers only to its own address', async (
 test('only GET and POST do anything', async (t) => {
   const at = await run(t);
   for (const method of ['DELETE', 'PUT', 'PATCH']) assert.equal((await fetch(`${at}/api/state`, { method })).status, 405);
+});
+
+test('the start page locks its example with the same code as the chats, and sees through it in the same way', () => {
+  const { page, home } = pages(), client = readFileSync(new URL('./client.mjs', import.meta.url), 'utf8').replaceAll(/^export /gm, '');
+  for (const sent of [page, home]) assert.ok(sent.includes(client), 'the whole of client.mjs');
+  for (const name of ['pressed', 'thin', 'eye', 'seeLine', 'codeOfPage']) assert.equal(home.split(`function ${name}(`).length, 2, `${name}, once`);
+  assert.ok(!home.includes('/*SEE*/') && !home.includes('//SEE\n'), 'the marks were filled in');
 });

@@ -196,6 +196,7 @@ details > * + * { margin-top: 10px; }
 #main, #list { grid-row: 2; }
 #see { grid-area: 3 / 1 / auto / -1; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--pad) env(safe-area-inset-bottom); background: var(--white); border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft); }
 #see button { min-height: 36px; padding-block: 4px; font-size: 14px; }
+/*SEE*/
 .thin { cursor: pointer; outline: 1.5px dashed var(--navy); outline-offset: 2px; border-radius: 4px; }
 .thin[aria-expanded="true"] { position: relative; isolation: isolate; outline-style: solid; background: color-mix(in srgb, var(--navy) 9%, transparent); }
 .thin[data-under]:not(.eye)::before { content: attr(data-under) / ""; position: absolute; inset: 0; z-index: -1; overflow: hidden; font: 400 13px/1.35 var(--mono); color: color-mix(in srgb, var(--navy) 34%, transparent); filter: blur(1.4px); white-space: normal; word-break: break-all; text-align: left; }
@@ -209,7 +210,7 @@ details > * + * { margin-top: 10px; }
 .says { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .see-front { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--soft); }
 .see-front .glass { flex: 1 1 100%; }
-#see .glass { flex: 1 1 100%; max-width: 720px; max-height: 45dvh; overflow-y: auto; margin: 8px 0; }
+#see .glass { flex: 0 0 min(100%, 720px); margin-inline: calc((100% - min(100%, 720px)) / 2); max-height: 45dvh; overflow-y: auto; margin-block: 8px; }
 .glass { grid-column: 2; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: #dfe3fb; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
 .glass .layers { display: flex; flex-wrap: wrap; gap: 4px; }
 .glass .layers button { min-height: 32px; padding: 4px 11px; border-radius: 16px; border-color: transparent; font-size: 13px; }
@@ -221,6 +222,7 @@ details > * + * { margin-top: 10px; }
 .held { font: 13px/1.5 var(--mono); color: var(--navy); overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; word-break: break-all; }
 .held.lines { word-break: normal; }
 .held.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/*ENDSEE*/
 #name-seen, #page-seen { flex: none; max-height: 50%; overflow-y: auto; padding: 4px clamp(14px, 4vw, 32px) 8px; border-bottom: 1px solid var(--rule); }
 #box-seen { margin-bottom: 8px; max-height: 40dvh; overflow-y: auto; }
 .people .glass { flex-basis: 100%; }
@@ -320,11 +322,14 @@ dialog .qr { width: 100%; }
 <div id="toast" role="status" hidden></div>
 <script>
 /*QR*/
-const { locksFor, isKey, turn, AT_ONCE, beneath, beneathName } = (() => {
+//SEE
+const { locksFor, isKey, turn, AT_ONCE, beneath, beneathName, newKey, newSelf, seal, sealSigned, about, tryLock } = (() => {
 /*CLIENT*/
-return { locksFor, isKey, turn, AT_ONCE, beneath, beneathName };
+return { locksFor, isKey, turn, AT_ONCE, beneath, beneathName, newKey, newSelf, seal, sealSigned, about, tryLock };
 })();
+//ENDSEE
 /*SHARED*/
+//SEE
 const $ = (id) => document.getElementById(id);
 // The chat server's address, for links. The page may have come from somewhere else: own-page.mjs gives it out from the person's own computer.
 const AT = document.querySelector('meta[name=server]').content;
@@ -335,6 +340,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 const button = (label, onclick, className = '') => h('button', { type: 'button', className, onclick }, label);
+//ENDSEE
 // A browser may refuse storage; then these are simply forgotten.
 const recall = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
@@ -670,17 +676,11 @@ function entry(m, chat) {
 
 // ---------- seeing through ----------
 
+//SEE
 // Off until the person turns it on, and off again when the page is opened. The page keeps its look and its places. Each small part of it only gets a dashed edge, and can be pressed.
 // The part that was pressed turns translucent, so that its own words are still read and what lies under them shows. A window opens beneath it, with a switch for each layer. Only so many layers are on at once, over the whole page: one more, and the oldest goes off.
 let seeing = false, through = [], draw = render;   // through: each layer that is on, and when it was opened. draw: draws whichever page is being shown
 const unfolded = new Set(), tried = new Map();   // long things shown whole; what came of trying a lock
-const PAGES = {
-  details: 'Who is in the chat, who started it, whether it asks for prompts, and whether you have stopped messages. The ticks beside the codes are kept in this browser only.',
-  share: 'That the chat has a link, and the part of the link before the #. The part after the # is the key to the chat, and it is not sent to the server.',
-  connect: 'When your AI last asked for messages, and when your panel was last open. The keys on this page are not sent to the server in a form it can use.',
-  requests: 'Everything. Whoever asked wrote to you before they had a key.',
-  start: 'That you started a chat. The name you give it is locked before it is sent.',
-};
 // Given an instant, gives back the clock's time with its seconds.
 const second = (at) => new Date(at).toLocaleTimeString('en-GB');
 // Given the name of what was pressed and a change to make, makes the change and draws again. What was pressed stays where it was on the screen, and stays chosen for the keyboard.
@@ -693,8 +693,11 @@ function pressed(name, change) {
   const now = it() ?? it(name.split('|')[0]);
   if (!now) return;
   now.focus({ preventScroll: true });
-  const box = now.closest('#messages, #list, .strip-seen, #panel, #front');
-  if (box && before !== undefined) box.scrollTop += now.getBoundingClientRect().top - before;
+  // What scrolls is the part of the page it stands in, or else the whole page.
+  if (before !== undefined) for (const box of [now.closest('#messages, #list, .strip-seen, #panel, #front, .thread'), document.scrollingElement]) if (box) box.scrollTop += now.getBoundingClientRect().top - before;
+  // In the small windows of the start page's example, what has just opened is brought up into sight, with what was pressed still above it.
+  const small = now.closest('.thread'), edge = small?.getBoundingClientRect().top, glass = !name.includes('|') && now.closest('.msg')?.querySelector('.glass');
+  if (small && glass) small.scrollTop += Math.min(Math.max(0, glass.getBoundingClientRect().bottom - edge - small.clientHeight + 8), now.getBoundingClientRect().top - edge - 8);
 }
 // Given a name for a thing, the thing as it stands on the page, and what gives its layers, makes it a switch while seeing through is on, and gives back its window if a layer is on.
 function thin(id, el, layersOf) {
@@ -743,6 +746,7 @@ function codeOfPage(name) {
 // The functions that lock and sign, as this page runs them.
 const lockingCode = (isDraft) => ['code', 'The code that locks it', `${isDraft ? '' : `${codeOfPage('sealSigned')}\n\n`}${codeOfPage('seal')}`, true];
 
+//ENDSEE
 // Given a message, gives back the layers under each part of it. The lock is tried the first time one of them is looked at.
 function messageLayers(m, chat) {
   const sealed = call.held.chats.get(chat.id).messages.get(m.id), found = tried.get(sealed);
@@ -775,6 +779,7 @@ function seenRow(c, last) {
     last && eye(`list last ${c.id}`, 'Last words', () => [...messageLayers({ ...last, id: last.id }, c).words.slice(0, 2), ['place', 'What puts it here', 'The server gives the chats in the order they were begun. Which words are the last goes by the times it gave them.']]))];
 }
 
+//SEE
 // What a page can say about itself, and how to look at it from outside.
 const ITSELF = [
   ['cannot', 'Can it prove itself', 'No. This page came from the server, and a page that had been tampered with could say everything this one says. What can be trusted has to come from somewhere else: that is what the next two are for.'],
@@ -793,6 +798,15 @@ function seeLine() {
   const [it, glass] = eye('itself', 'This page itself', () => ITSELF);
   return [glass, `Press anything with a dashed edge. ${through.length} of ${AT_ONCE} open.${through.length === AT_ONCE ? ` The next one closes the one from ${second(through[0].at)}.` : ''}`, it, out].filter(Boolean);
 }
+//ENDSEE
+// What the server can read on each of the other pages.
+const PAGES = {
+  details: 'Who is in the chat, who started it, whether it asks for prompts, and whether you have stopped messages. The ticks beside the codes are kept in this browser only.',
+  share: 'That the chat has a link, and the part of the link before the #. The part after the # is the key to the chat, and it is not sent to the server.',
+  connect: 'When your AI last asked for messages, and when your panel was last open. The keys on this page are not sent to the server in a form it can use.',
+  requests: 'Everything. Whoever asked wrote to you before they had a key.',
+  start: 'That you started a chat. The name you give it is locked before it is sent.',
+};
 // Given the chat that is open, draws the line at the foot of the page, and the switches for the chat's name and for the other pages.
 function drawSee(chat) {
   $('see').replaceChildren(...seeLine());

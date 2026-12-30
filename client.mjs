@@ -26,13 +26,14 @@
 //         '-- anything else goes to the server as it is
 //   call() also carries three things for the windows in which a person sees through the page:
 //         held          every locked thing just as the server gave it: my record, and each chat's name, names and messages, filed by heldOf()
-//         tries()       tries a message's lock in five ways and checks its signature, on this device; place() is where it belongs, works() says how each went
+//         tries()       hands one message to tryLock(), below, with the key that belongs to it
 //         wouldLeave()  locks some words as if to send them, and sends nothing
 //
 //   writing:   parts() or badText() checks the words -> put() -> sealSigned() -> toSign(), signature -> seal() -> bound(), cipher -> server
 //   reading:   server -> open() -> cipher -> openSigned() -> toSign(), signature checked -> shape() -> page
 //
-//   seeing through, for the page and the panel:
+//   seeing through, for the page, the start page and the panel:
+//     tryLock()       tries a message's lock in five ways and checks its signature, on this device; place() is where it belongs, works() says how each went
 //     turn()          turns one layer on or off, and turns the oldest off when too many are on
 //     beneath()       what is under each part of a message, in words; pieces() cuts a locked thing in three, went() says how a try went
 //     beneathName()   the same for a name
@@ -163,6 +164,9 @@ const shape = (v) => ({ text: String(v?.text ?? ''), told: !!v?.told,
 const CLOSED = { text: 'This message could not be opened on this device.' };
 const UNSIGNED = { text: 'This message is not shown, because the person it is said to be from did not sign it.' };
 
+// Given a chat and a message, gives back what the message is bound to: its chat, itself, its writer, whether an AI wrote it, and whether it is a notice.
+export const about = (chatId, m) => ['message', chatId, m.id, m.sender, m.byAI ? 1 : 0, m.notice ? 1 : 0];
+
 // ---------- everything a page asks for ----------
 
 // raw(path, data) asks the server and returns its JSON. The function that comes back is called the same way, with plain words in and out.
@@ -173,8 +177,6 @@ export function locksFor(raw, own = null, keep = () => {}) {
   const held = { me: '', chats: new Map() };   // the locked things as they came, for the view that shows what the server has
   // Given a chat's id, gives back the place where its locked things are kept.
   const heldOf = (id) => { if (!held.chats.has(id)) held.chats.set(id, { name: '', names: new Map(), messages: new Map() }); return held.chats.get(id); };
-  // Given a chat and a message, gives back what the message is bound to: its chat, itself, its writer, whether an AI wrote it, and whether it is a notice.
-  const about = (chatId, m) => ['message', chatId, m.id, m.sender, m.byAI ? 1 : 0, m.notice ? 1 : 0];
   // Given a new own key, uses it from now on and has it stored on this device.
   const adopt = (key) => { own = key; keep(key); };
   // Given a person made here and their own key, goes on as that person, once the server has taken them.
@@ -352,22 +354,8 @@ export function locksFor(raw, own = null, keep = () => {}) {
     async 'let-in'(id) { return raw(`requests/${id}/let-in`, { from: me.name }); },
   };
 
-  // Given a chat and one of its messages as the page has it, tries the lock on what the server holds of it, and says of each try whether it opened:
-  // with the right key, with a key made this moment, with one letter changed, as if it belonged to another message, and with the mark of an AI put on or taken off.
-  // It also says whether the writer's signature is right, and gives back what is inside the lock. A draft is not signed, and its lock does not cover the mark.
-  async function tries(chatId, m) {
-    const sealed = heldOf(chatId).messages.get(m.id), middle = sealed.length >> 1;
-    const changed = sealed.slice(0, middle) + (sealed[middle] === 'A' ? 'B' : 'A') + sealed.slice(middle + 1);
-    const key = m.draft ? own : keys.get(chatId);
-    // Given a message, gives back the place its lock is bound to.
-    const place = (one) => (m.draft ? ['draft', chatId, one.id] : about(chatId, one));
-    // Given work that stops with an error when it fails, says whether it was done.
-    const works = (work) => work.then(() => true, () => false);
-    const inside = await open(key, place(m), sealed).catch(() => null);
-    return { rightKey: await works(open(key, place(m), sealed)), otherKey: await works(open(newKey(), place(m), sealed)), changed: await works(open(key, place(m), changed)),
-      moved: await works(open(key, place({ ...m, id: newId() }), sealed)), marked: m.draft ? null : await works(open(key, place({ ...m, byAI: !m.byAI }), sealed)),
-      inside: JSON.stringify(inside), signature: inside?.sign ?? '', signed: !m.draft && await works(openSigned(key, place(m), m.sender, sealed)) };
-  }
+  // Given a chat and one of its messages as the page has it, tries the lock on what the server holds of it, with the key that belongs to it.
+  const tries = (chatId, m) => tryLock(m.draft ? own : keys.get(chatId), chatId, m, heldOf(chatId).messages.get(m.id));
   // Given a chat and some words, gives back what would leave this device if they were sent. Nothing is sent.
   const wouldLeave = (chatId, text) => put(keys.get(chatId), about(chatId, { id: newId(), sender: me.id }), { text });
 
@@ -385,6 +373,21 @@ export function locksFor(raw, own = null, keep = () => {}) {
 
 // ---------- seeing through ----------
 
+// Given a key, a chat, a message as the page has it, and the locked thing it came as, tries the lock, and says of each try whether it opened:
+// with the right key, with a key made this moment, with one letter changed, as if it belonged to another message, and with the mark of an AI put on or taken off.
+// It also says whether the writer's signature is right, and gives back what is inside the lock. A draft is not signed, and its lock does not cover the mark.
+export async function tryLock(key, chatId, m, sealed) {
+  const middle = sealed.length >> 1;
+  const changed = sealed.slice(0, middle) + (sealed[middle] === 'A' ? 'B' : 'A') + sealed.slice(middle + 1);
+  // Given a message, gives back the place its lock is bound to.
+  const place = (one) => (m.draft ? ['draft', chatId, one.id] : about(chatId, one));
+  // Given work that stops with an error when it fails, says whether it was done.
+  const works = (work) => work.then(() => true, () => false);
+  const inside = await open(key, place(m), sealed).catch(() => null);
+  return { rightKey: await works(open(key, place(m), sealed)), otherKey: await works(open(newKey(), place(m), sealed)), changed: await works(open(key, place(m), changed)),
+    moved: await works(open(key, place({ ...m, id: newId() }), sealed)), marked: m.draft ? null : await works(open(key, place({ ...m, byAI: !m.byAI }), sealed)),
+    inside: JSON.stringify(inside), signature: inside?.sign ?? '', signed: !m.draft && await works(openSigned(key, place(m), m.sender, sealed)) };
+}
 export const AT_ONCE = 3;   // how many layers can be on at once
 // Given what is seen through now, and a thing and one layer of it, gives back what is seen through next. What was on goes off. What was off goes on, with the time.
 // Only so many are on at once: when there are more, the one that was opened first goes off.
