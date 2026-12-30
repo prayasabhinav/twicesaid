@@ -130,7 +130,7 @@ test("3. the connector's key is refused wherever something is given, sent, invit
   const bot = aiKey(people.ravi), { key } = bot;
   for (const [path, data] of [[`messages/${held}/give`, {}], [`messages/${draft}/send`, {}], [`messages/${draft}/discard`, {}],
     [`chats/${chat}/messages`, { text: 'x' }], [`chats/${chat}/invite`, {}], [`chats/${chat}/stop`, { stopped: true }],
-    [`chats/${chat}/leave`, {}], [`chats/${chat}/invite-off`, {}], ['link', {}], ['panel-code', {}], ['panel-off', {}], ['connector', {}], ['me', { name: 'x' }], ['afresh', { name: 'x' }], ['requests/x/no', {}], ['events']]) {
+    [`chats/${chat}/leave`, {}], [`chats/${chat}/delete`, {}], [`chats/${chat}/invite-off`, {}], ['link', {}], ['panel-code', {}], ['panel-off', {}], ['connector', {}], ['me', { name: 'x' }], ['afresh', { name: 'x' }], ['requests/x/no', {}], ['events']]) {
     assert.equal((await plain(bot, path, data)).status, 403, path);
     const bearer = await fetch(`${at}/api/${path}`, { headers: { Authorization: `Bearer ${key}` } });
     assert.equal(bearer.status, 401, path);

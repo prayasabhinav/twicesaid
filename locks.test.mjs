@@ -12,9 +12,9 @@ import { locksFor, newKey, open, pairWith, seal } from './client.mjs';
 const here = import.meta.dirname;
 
 // A server in a process of its own, so that all it prints is caught, with every request to it kept as it arrived.
-async function run(t) {
+async function run(t, settings = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'twicesaid-locks-')), file = join(dir, 'a.db'), port = 20000 + Math.floor(Math.random() * 20000);
-  const process_ = spawn(process.execPath, ['server.mjs'], { cwd: here, env: { ...process.env, CHAT_DB: file, PORT: port } });
+  const process_ = spawn(process.execPath, ['server.mjs'], { cwd: here, env: { ...process.env, CHAT_DB: file, PORT: port, ...settings } });
   const seen = { log: '', sent: '' };
   for (const out of [process_.stdout, process_.stderr]) out.on('data', (d) => (seen.log += d));
   t.after(() => process_.kill());
@@ -209,4 +209,119 @@ test('an AI’s draft can be sent in a chat that has only just been started', as
   await assert.rejects(asha.call(`messages/${await draft('')}/send`, {}), /asks for what you asked/);
   server.closeAllConnections();
   server.close();
+});
+
+// ---------- what the server keeps, what it knows, and where the locks stop ----------
+
+test('what is deleted is gone from the file itself: a request that is answered, and a chat', async (t) => {
+  const { at, first, person, stored } = await run(t, { CHAT_REQUESTS: '1' });
+  await first.call('me', { name: 'Asha' });
+  const ask = (contact) => fetch(`${at}/api/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Zubeida', contact, line: 'For a class.' }) });
+  await ask('zubeida-first'); await ask('zubeida-second');
+  assert.ok(stored().includes('zubeida-first') && stored().includes('zubeida-second'), 'a request can be read here until it is answered');
+  const [one, two] = (await first.call('state')).requests;
+  await first.call(`requests/${one.id}/no`, {});
+  const { path } = await first.call(`requests/${two.id}/let-in`, {});
+  await person('none').call(`join/${path.slice(4)}`, {});
+  for (const words of ['zubeida-first', 'zubeida-second', 'For a class.']) assert.ok(!stored().includes(words), words);
+
+  const { chatId } = await first.call('chats', { name: 'Seeds' });
+  await first.call(`chats/${chatId}/messages`, { text: 'hello' });
+  const { sealed } = (await first.raw('state')).chats[0].messages[0];
+  assert.ok(stored().includes(sealed.slice(0, 60)));
+  await first.call(`chats/${chatId}/delete`, {});
+  assert.ok(!stored().includes(sealed.slice(0, 60)), 'not even locked');
+});
+
+test('the program keeps no network address, in its database or in what it prints', async (t) => {
+  const { at, first, stored, seen } = await run(t, { CHAT_REQUESTS: '1' });
+  const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.77', 'X-Real-IP': '203.0.113.77', 'User-Agent': 'Browser-of-Farhad' };
+  await fetch(`${at}/chats`, { headers });
+  await fetch(`${at}/api/state`, { headers: { ...headers, Cookie: `key=${first.key}` } });
+  await fetch(`${at}/api/request`, { method: 'POST', headers, body: JSON.stringify({ name: 'Farhad', contact: 'by post', line: 'x' }) });
+  assert.ok(stored().includes('by post'), 'the visit was noticed');
+  for (const kept of [stored(), seen.log]) for (const word of ['203.0.113.77', 'Browser-of-Farhad']) assert.ok(!kept.includes(word), word);
+});
+
+test('what the server does know: who is in a chat, who wrote, when, whether it was an AI, and the length roughly', async (t) => {
+  const { first, person, fromLink, file } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  await fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink).call('state');
+  for (const text of ['no', 'a line of about a hundred letters '.repeat(3), 'long '.repeat(300)]) await first.call(`chats/${chatId}/messages`, { text });
+  const db = new DatabaseSync(file);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM member WHERE chat_id = ?').get(chatId).n, 2);
+  const [short, line, long] = db.prepare('SELECT * FROM message ORDER BY rowid').all();
+  db.close();
+  assert.deepEqual([short.sender_id, short.by_claude, Date.now() - short.at < 60000], [(await first.raw('state')).me.id, 0, true]);
+  assert.equal(short.sealed.length, line.sealed.length, 'a word and a line look the same');
+  assert.ok(long.sealed.length > line.sealed.length, 'a long message does not');
+});
+
+test('a limit: an old invitation is refused by the server, but it still opens the chat for somebody who also has the server\u2019s data', async (t) => {
+  const { first, person, file } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  await first.call(`chats/${chatId}/invite-off`, {});
+  await assert.rejects(person('none').call(`invite/${path.slice(3)}`), /turned off/);
+  await first.call(`chats/${chatId}/messages`, { text: 'said after the link was turned off' });
+  const db = new DatabaseSync(file), m = db.prepare('SELECT * FROM message').get();
+  db.close();
+  assert.equal((await open(path.split('#')[1], ['message', chatId, m.id, m.sender_id, 0, 0], m.sealed)).text, 'said after the link was turned off');
+});
+
+test('a limit: the server could show a message at another time, or hold it back, and nobody is told', async (t) => {
+  const { first, file } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId } = await first.call('chats', { name: 'Seeds' });
+  for (const text of ['one', 'two', 'three']) await first.call(`chats/${chatId}/messages`, { text });
+  const db = new DatabaseSync(file);
+  db.exec("UPDATE message SET at = 5 WHERE rowid = 3; DELETE FROM message WHERE rowid = 2");
+  db.close();
+  assert.deepEqual((await first.call('state')).chats[0].messages.map((m) => m.text), ['three', 'one']);
+});
+
+test('a limit: somebody in the chat who also runs the server could write under another name; the server alone could not', async (t) => {
+  const { first, person, fromLink, file } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  const ravi = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Ravi' })).ownLink), asha = (await first.raw('state')).me.id;
+  await ravi.call(`chats/${chatId}/messages`, { text: 'mine' });
+  const db = new DatabaseSync(file), forge = async (id, key) => db.prepare('INSERT INTO message (id, chat_id, sender_id, by_claude, notice, sealed, at, sent) VALUES (?, ?, ?, 0, 0, ?, ?, 1)').run(id, chatId, asha, await seal(key, ['message', chatId, id, asha, 0, 0], { text: 'I never wrote this' }), Date.now());
+  await forge('forged-by-in', path.split('#')[1]);
+  await forge('forged-by-ou', newKey());
+  db.close();
+  assert.deepEqual((await first.call('state')).chats[0].messages.filter((m) => m.mine).map((m) => m.text), ['I never wrote this', 'This message could not be opened on this device.']);
+});
+
+test('somebody who joins later is given nothing that was written before', async (t) => {
+  const { first, person, fromLink } = await run(t);
+  await first.call('me', { name: 'Asha' });
+  const { chatId, path } = await first.call('chats', { name: 'Seeds', people: 5 });
+  await first.call(`chats/${chatId}/messages`, { text: 'before' });
+  const late = fromLink((await person('none').call(`invite/${path.slice(3)}`, { name: 'Late' })).ownLink);
+  assert.deepEqual((await late.raw('state')).chats[0].messages, []);
+  await first.call(`chats/${chatId}/messages`, { text: 'after' });
+  assert.deepEqual((await late.call('state')).chats[0].messages.map((m) => m.text), ['after']);
+});
+
+test('in the browser: the pages ask nothing of any other site, and the key is not left in the address bar', async (t) => {
+  let chromium;
+  try { ({ chromium } = createRequire(join(execFileSync('npm', ['root', '-g']).toString().trim(), 'x.js'))('playwright')); }
+  catch { return t.skip('Playwright is not installed, so the page was not drawn'); }
+  const { first, at } = await run(t, { CHAT_REQUESTS: '1' });
+  await first.call('me', { name: 'Asha' });
+  const { chatId } = await first.call('chats', { name: 'Seeds' });
+  await first.call(`chats/${chatId}/messages`, { text: 'See <img src="https://example.org/seen.png"> https://example.org/x' });
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  const tab = await browser.newPage(), asked = [];
+  tab.on('request', (r) => asked.push(r.url()));
+  await tab.goto(at);
+  await tab.goto(`${at}/k/${first.key}#${first.own}`);
+  await tab.getByText('Seeds').filter({ visible: true }).first().click();
+  await tab.getByText('example.org/seen.png').filter({ visible: true }).first().waitFor();
+  assert.ok(asked.length > 3);
+  assert.deepEqual(asked.filter((u) => !u.startsWith(at) && !u.startsWith('data:')), []);
+  assert.equal(tab.url(), `${at}/chats`);
 });

@@ -19,6 +19,7 @@ const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu
 
 function openDb(file) {
   const db = new DatabaseSync(file);
+  db.exec('PRAGMA secure_delete = ON');   // what is deleted is written over, not only marked as free
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version !== 10 && db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE name = 'person'").get())
     throw new Error(`${file} is from an earlier Twicesaid, which stored messages that could be read. Name a new file in CHAT_DB.`);
@@ -109,8 +110,11 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
   const streams = new Map();   // person id -> open event streams
   const arrived = [];   // when the last requests came, for all visitors together: no visitor's address is kept
   const firstId = () => db.get('SELECT id FROM person ORDER BY rowid LIMIT 1')?.id;
+  // Recent changes wait in a file beside the database, so that is emptied too, and what was deleted is in neither.
+  const wipe = () => db.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const erase = (sql, ...a) => { if (db.run(sql, ...a).changes) wipe(); };
   // Unanswered for too long, or let in and the link has run out: the request goes, and the contact with it.
-  const forget = () => db.run('DELETE FROM request WHERE (hash IS NULL AND at <= ?1) OR expires <= ?2', Date.now() - REQUEST_DAYS * 86400000, Date.now());
+  const forget = () => erase('DELETE FROM request WHERE (hash IS NULL AND at <= ?1) OR expires <= ?2', Date.now() - REQUEST_DAYS * 86400000, Date.now());
   forget();
   const forgetting = setInterval(forget, 3600000);
 
@@ -254,7 +258,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       if (req.method === 'GET') return send(res, 200, { name: asked.name, me: me && { id: me.id, name: me.name } });
       if (me) return send(res, 400, { error: 'This browser is signed in already. The link is for the person who asked.' });
       const person = newPerson(db, newId(input.id), sealed(input.me));
-      db.run('DELETE FROM request WHERE id = ?', asked.id);
+      erase('DELETE FROM request WHERE id = ?', asked.id);
       signIn(req, res, person.key);
       tell(firstId());
       return send(res, 200, { ownLink: `/k/${person.key}` });
@@ -340,7 +344,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
       forget();
       const asked = db.get('SELECT name, contact FROM request WHERE id = ?', id);
       if (!asked) return send(res, 404, { error: 'That request is no longer there.' });
-      if (verb === 'no') { db.run('DELETE FROM request WHERE id = ?', id); tell(me.id); return send(res, 200, {}); }
+      if (verb === 'no') { erase('DELETE FROM request WHERE id = ?', id); tell(me.id); return send(res, 200, {}); }
       // A new link ends the earlier one. The person is made when it is used.
       const key = random();
       db.run('UPDATE request SET hash = ?, expires = ? WHERE id = ?', hash(key), Date.now() + LINK_DAYS * 86400000, id);
@@ -426,6 +430,7 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
         for (const table of ['message', 'invite', 'member', 'called']) db.run(`DELETE FROM ${table} WHERE chat_id = ?`, id);
         db.run('DELETE FROM chat WHERE id = ?', id);
         db.db.exec('COMMIT');
+        wipe();
         members.forEach((m) => tell(m.person_id));
         return send(res, 200, {});
       }
