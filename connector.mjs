@@ -3,11 +3,14 @@
 // It opens and locks here what the chat server holds locked. It can start a chat, read what its owner gave and leave drafts, and the chat server refuses its key anything else.
 //   node connector.mjs https://…/ai/…#…      the address is made on the chat page, under Use my AI
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { isKey, locksFor } from './client.mjs';
 import { forAI } from './words.mjs';
 
 const MAX_WAIT = 50;
+// The version is the one in package.json, so the two cannot drift apart.
+const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const [, at, key, own] = /^(https:\/\/[\w.:-]+|http:\/\/127\.0\.0\.1:\d+)\/ai\/([\w-]+)#([\w-]+)$/.exec(process.argv[2] ?? '') ?? [];
 if (!isKey(own)) {
   console.error('Give the whole address from the chat page, in quotation marks: it has a # in it.');
@@ -86,7 +89,7 @@ const run = {
 async function answer({ method, params }) {
   if (method === 'initialize') {
     const known = ['2025-11-25', '2025-06-18', '2025-03-26'];
-    return { protocolVersion: known.includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'twicesaid', version: '0.2' } };
+    return { protocolVersion: known.includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'twicesaid', version } };
   }
   if (method === 'ping') return {};
   if (method === 'tools/list') return { tools: TOOLS };
