@@ -281,6 +281,8 @@ export const register: Register = on => {
     if (found.length !== 1) return { deny: `No single open chat has that name. The chats: ${chats.map(c => c.name).join(', ') || 'none, ask your owner to type /chat'}.` }
     try {
       await call($, `chats/${found[0]!.id}/drafts`, { text, asked: await read($, lastAsked) })
+      // The words are forgotten here, so that they never travel with a later, unrelated message.
+      await update($, lastAsked, () => '')
     } catch (error) {
       return { deny: (error as Error).message }
     }

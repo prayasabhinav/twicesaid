@@ -55,7 +55,7 @@ const oneLine = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029"<>]/gu
 // Given a file's name, opens the database in it, or makes one. It refuses a file from an earlier Twicesaid rather than change it.
 function openDb(file) {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA secure_delete = ON');   // what is deleted is written over in this file, not only marked as free; wipe() does the same for the file of recent changes beside it
+  db.exec('PRAGMA secure_delete = ON');   // what is deleted is written over in this file, not only marked as free; wipe() empties the file of recent changes beside it
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (version !== 11 && db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE name = 'person'").get())
     throw new Error(`${file} is from an earlier Twicesaid, whose messages were not signed. Name a new file in CHAT_DB.`);
@@ -370,8 +370,8 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
     }
 
     if (!me) return send(res, 401, { error: 'This browser is not signed in. Open your own link, or an invitation.' });
-    // Requests are for the first person, at their own page: not for the panel, which an AI is beside.
-    const seesRequests = requests && !req.headers['x-panel'] && me.id === firstId() && me.kind !== 'panel';
+    // Requests are for the first person, at their own page: not for the panel, which an AI is beside, and not for the key of their AI.
+    const seesRequests = requests && !req.headers['x-panel'] && me.id === firstId() && me.kind === 'page';
     if (req.method === 'GET') {
       if (what === 'state') {
         // The panel says that it is the panel, so that the page can say truly whether one is connected.
@@ -498,10 +498,12 @@ export function serve({ file, port = 8811, host = '127.0.0.1', mod = process.env
         if (db.get('SELECT owner_id FROM chat WHERE id = ?', id).owner_id !== me.id) return send(res, 403, { error: 'Only the person who made the chat can delete it.' });
         const members = db.all('SELECT person_id FROM member WHERE chat_id = ?', id);
         db.db.exec('BEGIN');
-        db.run('DELETE FROM delivery WHERE message_id IN (SELECT id FROM message WHERE chat_id = ?)', id);
-        for (const table of ['message', 'invite', 'member', 'called']) db.run(`DELETE FROM ${table} WHERE chat_id = ?`, id);
-        db.run('DELETE FROM chat WHERE id = ?', id);
-        db.db.exec('COMMIT');
+        try {
+          db.run('DELETE FROM delivery WHERE message_id IN (SELECT id FROM message WHERE chat_id = ?)', id);
+          for (const table of ['message', 'invite', 'member', 'called']) db.run(`DELETE FROM ${table} WHERE chat_id = ?`, id);
+          db.run('DELETE FROM chat WHERE id = ?', id);
+          db.db.exec('COMMIT');
+        } catch (e) { db.db.exec('ROLLBACK'); throw e; }   // all of the chat goes or none of it does
         wipe();
         members.forEach((m) => tell(m.person_id));
         return send(res, 200, {});

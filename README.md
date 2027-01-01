@@ -1,6 +1,6 @@
 # Twicesaid
 
-Twicesaid is for guided conversations with AI participants, inside Claude Code. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation; if nobody has sent you one, you can ask for it there.
+A group chat where each person can also bring along an AI. A teacher can read what is sent in the chats they join. The code is public, under the MIT licence. I run a server at [twicesaid.prayasabhinav.net](https://twicesaid.prayasabhinav.net), which you join with an invitation; if nobody has sent you one, you can ask for it there.
 
 **Whoever runs the server cannot read the chats they are not in, me included.** Messages are locked on your own device before they leave it. The server also sends you the chat page itself, and a changed page could copy what you type. [You can check the page from outside, or run it from your own computer](#check-the-page-itself). [How, why, and what the server still knows](#the-server-cannot-read-the-chats).
 

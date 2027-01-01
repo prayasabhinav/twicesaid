@@ -234,6 +234,15 @@ test('what is deleted is gone from the file itself: a request that is answered, 
   assert.ok(!stored().includes(sealed.slice(0, 60)), 'not even locked');
 });
 
+test('who asks to join is shown to the first person’s own page, and to no key made for an AI', async (t) => {
+  const { at, first, person } = await run(t, { CHAT_REQUESTS: '1' });
+  await first.call('me', { name: 'Asha' });
+  await fetch(`${at}/api/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Zubeida', contact: 'by post', line: 'For a class.' }) });
+  const ai = person((await first.call('connector', {})).path.split('#')[0].split('/').pop());
+  assert.equal((await first.raw('state')).requests.length, 1);
+  assert.equal((await ai.raw('state')).requests, undefined);
+});
+
 test('the program keeps no network address, in its database or in what it prints', async (t) => {
   const { at, first, person, stored, seen } = await run(t, { CHAT_REQUESTS: '1' });
   const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.77', 'X-Real-IP': '203.0.113.77', 'User-Agent': 'Browser-of-Farhad' };

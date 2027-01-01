@@ -1,6 +1,6 @@
 {
   "name": "twicesaid",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "A chat with other people beside a Claude Code session, where their messages reach Claude only when you press a button",
   "types": "./types/index.d.ts",
   "author": {

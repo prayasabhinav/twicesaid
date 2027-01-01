@@ -97,6 +97,17 @@ test('Claude can only leave a draft; the person sends it', async ($, on) => {
   expect(asked.filter(a => a.body).at(-1)?.path).toBe('messages/d1/send')
 })
 
+test('what the person typed goes with one draft, and never with the next', async ($, on) => {
+  const { asked } = await start($, on)
+  await $.prompt.submit({ text: 'Say hello to the garden', wait: false, origin: { kind: 'composer' } })
+  await $.tool.run({ tool: 'mcp__twicesaid__write_message', chat: 'garden', text: 'Hello' } as any)
+  await $.tool.run({ tool: 'mcp__twicesaid__write_message', chat: 'garden', text: 'Again' } as any)
+  const turns = []
+  for (const { body } of asked.filter(a => a.path === 'chats/c1/drafts')) turns.push((await open(OWN, ['draft', 'c1', body.id], body.sealed) as any).turns)
+  expect(turns[0]).toEqual([{ asked: 'Say hello to the garden', answer: 'Hello' }])
+  expect(JSON.stringify(turns[1] ?? '')).not.toContain('Say hello to the garden')
+})
+
 test('an invitation asks first, and joins only when the person accepts', async ($, on) => {
   const { asked, ui } = await start($, on, `http://127.0.0.1:8811/i/xyz#${GARDEN}`)
   expect((await ui.find({ type: 'Text', text: /invites you/ }))?.text).toBe('Meera invites you to the chat "garden".')

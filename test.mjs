@@ -577,6 +577,12 @@ test('23. whoever started a chat can delete it for everybody, and nobody else ca
   await give(ravi, 'soon-gone');
   const held = (await stateOf(ravi));
   assert.equal((await request(ravi, `chats/${room}/delete`, {})).status, 403);
+  // A deletion that fails at its last step takes nothing away, and the server goes on working.
+  const spoil = new DatabaseSync(file);
+  spoil.exec("CREATE TRIGGER spoil BEFORE DELETE ON chat BEGIN SELECT RAISE(ABORT, 'spoiled by the test'); END");
+  assert.equal((await request(people.asha, `chats/${room}/delete`, {})).status, 500);
+  spoil.exec('DROP TRIGGER spoil'); spoil.close();
+  assert.ok(JSON.stringify(await stateOf(ravi)).includes('soon-gone'), 'the chat is whole');
   assert.equal((await request(people.asha, `chats/${room}/delete`, {})).status, 200);
   for (const who of [people.asha, ravi]) assert.ok(!JSON.stringify(await stateOf(who)).includes('soon-gone'));
   assert.deepEqual(merge(held, (await request(ravi, `state?since=${held.rev}`)).body).chats, [], 'an open page drops it');

@@ -49,7 +49,7 @@ const card = (height, seatsAt) => `<svg xmlns="http://www.w3.org/2000/svg" width
 <rect width="1280" height="${height}" rx="28" fill="#fbfaf6"/>
 <g transform="translate(74 70) scale(1.12)">${LOGO}</g>
 <text x="196" y="128" font-family="Gabarito" font-weight="700" font-size="84" fill="#00087a">${NAME}</text>
-<text x="72" y="196" font-family="Gabarito" font-weight="600" font-size="38" fill="#15151c">Guided conversations with AI participants.</text>
+<text x="72" y="196" font-family="Gabarito" font-weight="600" font-size="38" fill="#15151c">A group chat where each person can also bring along an AI</text>
 <text x="72" y="248" font-family="Gabarito" font-size="34" fill="#5b5b66">Each person’s AI answers that person alone.</text>
 <text x="72" y="294" font-family="Gabarito" font-size="34" fill="#5b5b66">Nothing passes on until they press Send.</text>
 <g transform="translate(0 ${seatsAt})">${seat(150, 30, '#e4e2dc')}${seat(550, 30, '#00087a')}${seat(950, 30, '#e4e2dc')}</g></svg>`;
